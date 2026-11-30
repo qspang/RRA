@@ -1,0 +1,28 @@
+{
+  "name": "rra-consultation-letters",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:frontend": "node frontend.mjs",
+    "dev:backend": "node server.mjs",
+    "start": "node frontend.mjs",
+    "test": "node --test database-rag-tests.mjs knowledge-scenario-tests.mjs context-store-tests.mjs letter-input-document-tests.mjs workspace-state-tests.mjs dialog-interactions-tests.mjs letter-search-tests.mjs letters-tests.mjs letters-workflow-tests.mjs letters-actions-tests.mjs letters-simulation-tests.mjs letter-management-tests.mjs letter-rules-tests.mjs letter-materials-tests.mjs letter-table-tests.mjs word-layout-tests.mjs project-catalog-tests.mjs",
+    "test:simulation": "node letters-simulation-integration.mjs",
+    "test:letters-workflow": "node letters-workflow-integration.mjs",
+    "check:setup": "node scripts/check-setup.mjs",
+    "test:letters-management": "node letter-management-integration.mjs",
+    "test:word-layout": "node --test word-layout-tests.mjs",
+    "test:postgres-rag": "node postgres-rag-integration.mjs",
+    "backup:database": "node scripts/backup-database.mjs",
+    "reindex:embedding": "node scripts/rebuild-dedicated-index.mjs",
+    "restore:library": "node scripts/restore-template-library.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@ai-sdk/openai-compatible": "^3.0.81",
+    "ai": "^7.0.157",
+    "pg": "^8.23.1"
+  }
+}

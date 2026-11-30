@@ -1,0 +1,12 @@
+.env*
+!.env.example
+database.env
+node_modules
+.venv/
+.tools/
+.local-data/
+__pycache__/
+*.log
+exports/
+outputs/
+*.bak

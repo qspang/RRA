@@ -1,5 +1,6 @@
 """Import two supplied engineering routes into an isolated report job."""
 import copy
+import os
 from functools import lru_cache
 from datetime import datetime
 from pathlib import Path
@@ -112,15 +113,25 @@ def register(app, manager):
     assets = Path(__file__).parent/'workbench'
     dist = Path(__file__).resolve().parents[1]/'frontend_integration/route-planning-agent/dist'
 
+    consultation_enabled = os.environ.get('RRA_ENABLE_CONSULTATION') == '1'
+    consultation_assets = Path(__file__).resolve().parents[2]/'ConsultationLetters'/'dist'
+
     @app.get('/workbench/')
     def workspace():
         if not (dist/'index.html').is_file():
             return '未安装 route-planning-agent 前端，请参阅 README。',503
-        original = (dist/'index.html').read_text()
-        if '/report-ui/routes.mjs' in original:
-            return original
-        html = original.replace('</head>', '<link rel="stylesheet" href="/report-ui/style.css"></head>')
-        return html.replace('</body>','<script type="module" src="/report-ui/routes.mjs"></script></body>')
+        html = (dist/'index.html').read_text()
+        if '/report-ui/routes.mjs' not in html:
+            html = html.replace('</head>', '<link rel="stylesheet" href="/report-ui/style.css"></head>')
+            html = html.replace('</body>', '<script type="module" src="/report-ui/routes.mjs"></script></body>')
+        if consultation_enabled:
+            html = html.replace('</body>', '<script type="module" src="/consultation-ui/rra-entry.mjs"></script></body>')
+        return html
+
+    if consultation_enabled:
+        @app.get('/consultation-ui/rra-entry.mjs')
+        def consultation_entry():
+            return send_from_directory(consultation_assets, 'rra-entry.mjs', mimetype='text/javascript')
 
     @app.get('/workbench/<path:name>')
     def original_asset(name):

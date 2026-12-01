@@ -45,9 +45,17 @@ cp -n RoadDescription/configs/config.dapu-kml.example.json RoadDescription/confi
 ```
 
 - 征询函读取 `ConsultationLetters/.env.local` 的 `LLM_API_KEY`、`LLM_MODEL`、`LLM_BASE_URL`。首次启动还需填写 `TX_ADMIN_USERNAME` 和 `TX_ADMIN_PASSWORD`。设置页已有的本机模型覆盖值保存在 `.local-data/model-config.json`，留空保存密钥会沿用已有值。
-- 三个报告板块读取 `RoadDescription/.env` 的 `ROAD_LLM_API_KEY` 和 `ROAD_VLM_API_KEY`。在 `configs/config.dapu-kml.json` 的 `llm`、`vlm` 中启用所需通道。当前模型为 `glm-5.3-flash`，服务地址为 `https://open.bigmodel.cn/api/paas/v4`。
+- 三个报告板块最初读取 `RoadDescription/.env` 的 `ROAD_LLM_API_KEY` 和 `ROAD_VLM_API_KEY`，并按 `configs/config.dapu-kml.json` 启用 `llm`、`vlm`。管理员也可在设置菜单的「路径报告模型配置」分别配置、保存并测试文字与图像模型；当前本机使用 `glm-5.3-flash` 和 `https://open.bigmodel.cn/api/paas/v4`。前端保存的覆盖配置写在被 Git 忽略的 `RoadDescription/.secrets/report-models.json`，密钥留空保留原值，之后的任务与问答立即采用新设置。进行中的任务保留提交时的模型配置和凭据快照。
 - 以上本机配置、账号数据库、工程地物和用户上传文件均由部署者保管。普通 `git pull` 更新代码与示例，本机凭据不会被空示例替换。换机时需单独交接两个本机环境文件、报告工程配置、GIS 资料、任务及附件。文件模式下停服复制完整的 `ConsultationLetters/.local-data/`，其中 `workspace.pg/` 保存账号、会话、工程目录和用量。配置外置 PostgreSQL 时另需迁移数据库；切换存储模式需先迁移历史记录。
 - 浏览器只访问工作台端口。默认账号服务仅监听本机 4328，可用 `RRA_ACCOUNT_PORT` 改内部端口。远程部署需用 HTTPS 反向代理到工作台，转发的 Host 使用本地上游地址，并设置 `RRA_PUBLIC_ORIGIN` 为用户实际访问的 HTTPS 源地址。会话 cookie 使用 Secure、HttpOnly、SameSite=Strict。
+
+换机时一并交接上述 `.secrets/report-models.json`（如果已在网页保存配置）；它不会随普通 `git pull` 被示例覆盖。网页不会返回密钥明文，普通用户不能访问配置与连接测试接口。VLM 连接测试实际发送一张测试图片，模型用量计入当前账号。
+
+## 报告与征询函怎样衔接
+
+在当前工程上传南北 KML 后，三个报告板块共用该任务的 GIS 事实。任务失败、被取消、中断或待复核时，可以使用原 KML 创建新任务重试，保留旧报告和修订。路径描述、方案比选及南北合规分册的正文修改保存后，可从任一报告页生成审校合册；同一段的修改冲突、版本变化和无法对应的段落会明确提示，合并不会静默漏掉修订。
+
+在「协议征询函」的协议清单点击「从路径报告导入」，选择当前工程版本的报告及一个方案。系统读取重要地物事件、里程和行政区代码，通过已维护的单位目录推荐收函单位。人工勾选事项、核对空间关系后加入清单，再按原有流程补资料、起草、复核和导出。没有权威单位目录时可先导入待补事项，不会根据地名编造收函单位；这一过程也不会覆盖目录中原有的空间关系。已导入同一任务同一事项会自动排除。不同任务之间是否为同一事项，仍需人工核对。
 
 ## 按板块协同开发
 

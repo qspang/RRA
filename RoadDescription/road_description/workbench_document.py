@@ -13,7 +13,7 @@ from docx.table import Table
 from flask import abort, jsonify, request, send_file
 
 from .document import render_pdf
-from .reviewed_book import TOC_ENTRY, current_book, render_reviewed_book, route_paragraphs, set_text
+from .reviewed_book import TOC_ENTRY, render_reviewed_book, route_paragraphs, set_text, book_sources, task_reviewed_book
 from .io import digest, file_hash, read_json, write_json
 from .workbench_assistant import answer_payload, interactive_call, question_messages
 from .terminology import check_document
@@ -55,7 +55,7 @@ def register_documents(app, manager, groups):
         path = folder/'output'/paths[kind]
         if not path.is_file():
             abort(404)
-        if kind == 'description' and request.method=='GET' and action in ('book-pdf','book-docx'):
+        if request.method=='GET' and action in ('book-pdf','book-docx'):
             edition=request.args.get('edition','')
             if not re.fullmatch(r'[a-f0-9]{64}',edition):
                 abort(404)
@@ -77,9 +77,9 @@ def register_documents(app, manager, groups):
         def state():
             return read_json(saved) if saved.exists() else dict(version=0,edits={})
         def can_assemble(edits):
-            return kind=='description' and bool(edits) and any(idx in edits for idx, *_ in route_paragraphs(doc))
+            return kind!='assembly' and (bool(edits) or any(item['edits'] for item in book_sources(folder)))
         draft=state()
-        if kind=='description' and request.method=='POST' and action=='assemble':
+        if request.method=='POST' and action=='assemble':
             body=request.get_json()
             if not isinstance(body,dict) or body.get('version')!=draft['version'] or body.get('source')!=signature:
                 return jsonify(error='分册已更新，请刷新后再生成审校合册。'),409
@@ -87,7 +87,8 @@ def register_documents(app, manager, groups):
             if not book.is_file():
                 return jsonify(error='完整报告尚未生成。'),409
             book_hash=file_hash(book)
-            edition=digest([book_hash,signature,draft['edits']])
+            sources = book_sources(folder)
+            edition=digest([book_hash,sources])
             editions=folder/'revisions'/'books'
             editions.mkdir(parents=True,exist_ok=True)
             final=editions/edition
@@ -95,24 +96,30 @@ def register_documents(app, manager, groups):
                 staging=Path(tmp)/'ready'
                 staging.mkdir()
                 if not final.is_dir():
-                    applied=render_reviewed_book(path,book,draft['edits'],staging,manager.base.get('soffice',''))
+                    changed = [item for item in sources if item['edits']]
+                    if len(changed)==1 and changed[0]['kind']=='description':
+                        source = changed[0]
+                        applied=render_reviewed_book(Path(source['path']),book,source['edits'],staging,manager.base.get('soffice',''))
+                    else:
+                        applied=render_reviewed_book(sources,book,{},staging,manager.base.get('soffice',''))
                     write_json(staging/'summary.json',{'applied':applied,'edition':edition})
                 with manager.lock:
                     latest=state()
-                    if latest['version']!=draft['version'] or file_hash(path)!=signature or file_hash(book)!=book_hash:
+                    if latest['version']!=draft['version'] or file_hash(path)!=signature or file_hash(book)!=book_hash or book_sources(folder)!=sources:
                         return jsonify(error='排版期间报告已更新，请刷新后重试。'),409
                     if not final.is_dir():
                         staging.rename(final)
                     info=read_json(final/'summary.json')
                     latest['book']=dict(info,assembly_source=book_hash)
                     write_json(saved,latest)
+                    write_json(folder/'revisions/book.json',dict(info,assembly_source=book_hash,sources=sources))
             return jsonify(**info)
         if request.method=='GET' and action=='read':
             blocks=content(doc)
             for b in blocks:
                 if b.get('id') in draft['edits']:
                     b['text']=draft['edits'][b['id']]
-            book=current_book(folder,folder/'output'/paths['assembly'],draft)
+            book=task_reviewed_book(folder,folder/'output'/paths['description'],folder/'output'/paths['assembly'])
             return jsonify(blocks=blocks,version=draft['version'],source=signature,book=book,can_assemble=can_assemble(draft['edits']))
         if request.method=='GET' and action in ('docx','pdf'):
             for idx,text in draft['edits'].items():

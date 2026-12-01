@@ -161,7 +161,14 @@ const server=http.createServer(async(req,res)=>{try{
   else throw new Error('未知知识资料操作');
   json(res,200,result);return;
  }
- if(p==='/api/v1/letter-resources'){if(b.action==='recommend'){json(res,200,recommendRecipients(db.letterResources,b.lettersInput));return}db.letterResources=updateLetterResources(db.letterResources,b);await save();await knowledge.invalidateTemplates(db.letterResources.templates);json(res,200,db.letterResources);return}
+ if(p==='/api/v1/letter-resources'){if(b.action==='recommend'){
+   let resources=db.letterResources;
+   if(b.relations!==undefined){
+    resources=updateLetterResources(resources,{action:'import-relations',expectedRevision:resources.revision,actor:access.user?.username||'GIS事项预览',relations:b.relations});
+    resources.revision=db.letterResources.revision;
+   }
+   json(res,200,recommendRecipients(resources,b.lettersInput));return;
+  }db.letterResources=updateLetterResources(db.letterResources,b);await save();await knowledge.invalidateTemplates(db.letterResources.templates);json(res,200,db.letterResources);return}
  if(p==='/api/v1/model-config'){json(res,200,await model.update(b));return}
  if(p==='/api/v1/letter-input/parse'){json(res,200,await readLetterWorkbook(root,b));return}
  if(p==='/api/v1/model-test'){const r=await chatJSON(usage.tracked(model.get(),access.user,{source:"model-test"}),[{role:'system',content:'仅输出JSON对象。'},{role:'user',content:'返回 {"ok":true}，用于连通性检查，不生成其他内容。'}],{timeout:180000});if(r.output.ok!==true)throw new Error('已收到模型响应，但 JSON 格式检查未通过');json(res,200,{ok:true,model:r.model,durationMs:r.durationMs,stream:r.stream,thinkingMode:r.thinkingMode,usage:r.usage});return}

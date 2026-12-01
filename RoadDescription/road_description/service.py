@@ -13,6 +13,7 @@ import sys
 import threading
 import uuid
 from flask import Flask,request,jsonify,send_file,abort
+from werkzeug.exceptions import HTTPException
 from .io import read_json,write_json, config_root
 
 
@@ -73,7 +74,9 @@ class JobManager:
 
     def submit(self,payload):
         if not isinstance(payload,dict) or set(payload)-{'start','end','replan'}:raise ValueError('仅接受start/end/replan')
-        config=copy.deepcopy(self.base)
+        with self.lock:
+            config=copy.deepcopy(self.base)
+            credentials=copy.deepcopy(self.model_settings.saved) if hasattr(self, 'model_settings') else None
         import math
         for kind in ('start','end'):
             point=payload.get(kind,config.get(kind))
@@ -97,6 +100,8 @@ class JobManager:
             for scheme in config['schemes']:
                 (out/scheme['id']).mkdir()
                 for name in ('request.json','response.json'):shutil.copy2(seed/scheme['id']/name,out/scheme['id']/name)
+        if hasattr(self, 'model_settings'):
+            self.model_settings.snapshot(config, folder, credentials)
         write_json(folder/'config.json',config)
         write_json(folder/'job.json',{'id':jid,'status':'queued','replan':replan,'account':account_snapshot()})
         self.pool.submit(self.run,jid)
@@ -158,8 +163,10 @@ def create_app(config_path,job_root, *, authenticated=True):
     app=Flask(__name__);app.config['MAX_CONTENT_LENGTH']=5*1024*1024
     app.config['WORKSPACE_AUTH'] = authenticated
     from .startup import print_startup_notices
-    print_startup_notices(read_json(config_path), config_root(config_path))
     manager=JobManager(config_path,job_root);app.extensions['reports']=manager
+    from .model_settings import register_model_settings
+    register_model_settings(app, manager)
+    print_startup_notices(manager.base, config_root(config_path))
     from .workbench_api import register
     register(app, manager)
     @app.before_request
@@ -176,6 +183,15 @@ def create_app(config_path,job_root, *, authenticated=True):
     def invalid(exc):return jsonify(error=str(exc)),400
     @app.errorhandler(FileNotFoundError)
     def missing(exc):return jsonify(error='任务或文件不存在'),404
+    @app.errorhandler(HTTPException)
+    def http_error(exc):
+        if not request.path.startswith('/api/'):
+            return exc
+        messages = {400:'请求内容无效，请检查填写内容。', 403:'当前请求没有访问权限。',
+                    404:'接口、任务或文件不存在。', 405:'此操作不支持当前请求方式。',
+                    413:'上传内容超过大小限制，请缩小文件后重试。',
+                    415:'请求内容格式无效，请使用 JSON。', 500:'服务处理失败，请查看后台日志后重试。'}
+        return jsonify(error=messages.get(exc.code, '服务请求失败，请稍后重试。')), exc.code
     @app.get('/api/health')
     def health():
         return jsonify(status='ok', job_workers=1, model_concurrency=15,

@@ -1,6 +1,7 @@
 """Import two supplied engineering routes into an isolated report job."""
 import copy
 import os
+from contextlib import ExitStack
 from functools import lru_cache
 from datetime import datetime
 from pathlib import Path
@@ -10,6 +11,7 @@ from xml.etree.ElementTree import ParseError
 
 from flask import abort, jsonify, redirect, request, send_from_directory
 from shapely.geometry import LineString, Polygon
+from werkzeug.datastructures import FileStorage
 
 from .facts import canonical_path, pair_schemes
 from .io import file_hash, read_json, write_json
@@ -22,13 +24,19 @@ from .reviewed_book import task_reviewed_book
 from .workspace_session import account_snapshot
 
 
-def submit_pair(manager):
-    project_id = request.form.get('projectId','').strip()
-    project_version = request.form.get('projectVersion','').strip()
+def submit_pair(manager, *, base=None, uploads=None, project=None, retry_of=None):
+    project = request.form if project is None else project
+    uploads = request.files if uploads is None else uploads
+    project_id = project.get('projectId','').strip()
+    project_version = project.get('projectVersion','').strip()
     if bool(project_id)!=bool(project_version) or max(len(project_id),len(project_version))>200:
         raise ValueError('工程编号与版本须同时提供，长度上限为 200 个字符')
-    config = copy.deepcopy(manager.base)
+    with manager.lock:
+        config = copy.deepcopy(manager.base if base is None else base)
+        credentials = copy.deepcopy(manager.model_settings.saved) if hasattr(manager, 'model_settings') else None
     seed = Path(config['output_dir'])
+    if any(not (seed/name).is_file() for name in ('map.json', 'map.raw.json.gz')):
+        raise ValueError('缺少工程地图快照，请补齐配置中 output_dir 下的 map.json 和 map.raw.json.gz 后重新导入。')
     snapshot = read_json(seed/'map.json')
     jid = uuid.uuid4().hex
     folder = manager.folder(jid)
@@ -38,9 +46,9 @@ def submit_pair(manager):
         routes = []
         config['route_source'] = 'kml'
         config['header_title'] = '输电线路候选路径报告'
-        identical = manager.base.get('route_source') == 'kml'
+        identical = config.get('route_source') == 'kml'
         for sid, name in [('upper', '北方案'), ('lower', '南方案')]:
-            upload = request.files.get(sid)
+            upload = uploads.get(sid)
             if upload is None or not upload.filename.lower().endswith('.kml'):
                 raise ValueError('请分别选择南、北方案 KML 文件')
             target = out/sid
@@ -86,14 +94,49 @@ def submit_pair(manager):
             shutil.copy2(seed/name,out/name)
         if (seed/'tiles').is_dir():
             shutil.copytree(seed/'tiles',out/'tiles')
+        if hasattr(manager, 'model_settings'):
+            manager.model_settings.snapshot(config, folder, credentials)
         write_json(folder/'config.json',config)
-        write_json(folder/'job.json',dict(id=jid,status='queued',account=account_snapshot(),project_id=project_id,project_version=project_version,source='kml',created_at=datetime.now().astimezone().isoformat(timespec='seconds'), title=config['project_title'],
+        write_json(folder/'job.json',dict(id=jid,status='queued',account=account_snapshot(),project_id=project_id,project_version=project_version,source='kml',retry_of=retry_of,created_at=datetime.now().astimezone().isoformat(timespec='seconds'), title=config['project_title'],
             routes=[dict(id=r['id'],km=LineString(r['path']).length/1000) for r in routes]))
         manager.pool.submit(manager.run,jid)
     except Exception:
         shutil.rmtree(folder)
         raise
     return jid
+
+
+def retry_pair(manager, jid):
+    # Serialize repeated clicks and preserve the original report and revisions.
+    with manager.lock, ExitStack() as stack:
+        folder = manager.folder(jid)
+        job = read_json(folder/'job.json')
+        if job.get('source') != 'kml':
+            raise ValueError('此入口仅支持重新生成已导入的南北方案。')
+        if job['status'] not in {'failed', 'interrupted', 'cancelled', 'review_required'}:
+            return jsonify(error='当前任务正在运行或已完成，无需重新生成。'), 409
+        if job.get('retry_id'):
+            followup = read_json(manager.folder(job['retry_id'])/'job.json')
+            if followup['status'] in {'queued', 'running', 'cancelling'}:
+                return jsonify(id=followup['id'], status=followup['status']), 202
+        config = read_json(folder/'config.json')
+        for key in ('llm', 'vlm', 'quality_review'):
+            if key in manager.base:
+                config[key] = copy.deepcopy(manager.base[key])
+        for name, options in manager.base.get('agents', {}).items():
+            if isinstance(options, dict) and 'llm' in options:
+                config.setdefault('agents', {}).setdefault(name, {})['llm'] = copy.deepcopy(options['llm'])
+        uploads = {}
+        for sid in ('upper', 'lower'):
+            record = read_json(folder/'output'/sid/'response.json')
+            path = Path(config.get('project_root', folder)) / record['source']
+            uploads[sid] = FileStorage(stack.enter_context(path.open('rb')), filename=path.name)
+        next_id = submit_pair(manager, base=config, uploads=uploads, retry_of=jid,
+                              project={'projectId':job.get('project_id',''),
+                                       'projectVersion':job.get('project_version','')})
+        job['retry_id'] = next_id
+        write_json(folder/'job.json', job)
+        return jsonify(id=next_id, status='queued'), 202
 
 
 @lru_cache(maxsize=64)
@@ -194,6 +237,23 @@ def register(app, manager):
         jobs = jobs[:30]
         return jsonify(ids=[job['id'] for job in jobs], jobs=jobs)
 
+    @app.get('/api/kml-jobs/<jid>/letter-candidates')
+    def letter_candidates(jid):
+        from .letter_candidates import draft_matters
+        folder = manager.folder(jid)
+        job = read_json(folder/'job.json')
+        if job.get('source') != 'kml':
+            abort(404)
+        if (request.args.get('projectId',''), request.args.get('projectVersion','')) != (
+                job.get('project_id',''), job.get('project_version','')):
+            return jsonify(error='报告与当前工程或版本不一致，请切换到对应工程。'), 409
+        path = folder/'output/route_facts.json'
+        if not path.is_file():
+            return jsonify(error='GIS 事实仍在生成，请稍后再导入。'), 409
+        facts = read_json(path)
+        return jsonify(job_id=jid, source_hash=file_hash(path),
+                       schemes=[draft_matters(s, jid) for s in facts['schemes']])
+
     @app.get('/api/kml-jobs/<jid>/map')
     def overview(jid):
         folder = manager.folder(jid)
@@ -204,6 +264,10 @@ def register(app, manager):
     @app.post('/api/kml-jobs')
     def upload():
         return jsonify(id=submit_pair(manager)),202
+
+    @app.post('/api/kml-jobs/<jid>/retry')
+    def retry(jid):
+        return retry_pair(manager, jid)
 
     @app.get('/api/kml-jobs/<jid>')
     def state(jid):

@@ -1,5 +1,6 @@
 """Post-render fact checks and concurrent LLM/VLM review of actual documents."""
 import base64
+from collections import defaultdict
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -9,6 +10,8 @@ import pymupdf
 from .io import read_json, write_json, file_hash
 from .model_runtime import model_call, parallel_map, telemetry
 from .facts import tunnel_mark
+from .chapter_template import merged_intervals, distance_text
+from .terminology import crossing_feature
 
 
 def collect_documents(out):
@@ -31,20 +34,20 @@ def collect_documents(out):
     return documents
 
 
-def reference_page(document_id,text):
-    if document_id=='description':return 3
-    if document_id.startswith('route_compliance_'):
-        sid=list(evidence.get('compliance',{}))[int(document_id.rsplit('_',1)[1])]
-        return {'schemes':[x for x in evidence['schemes'] if x['id']==sid],
-                'compliance':{sid:evidence['compliance'][sid]},
-                'document_scope':{'scheme_id':sid,'note':'本分册只描述此方案，不要求披露其他方案内容'},
-                **({'presentation':evidence['presentation']} if 'presentation' in evidence else {})}
-    if document_id.startswith('route_comparison'):
-
-        return 5 if '综合' in text or '模型总成本' in text else 3
-    if '3.5' in text or '协议办理' in text:return 23
-    if any(s in text for s in ('3.4.10','3.4.11','林木','生态敏感')):return 22
-    return 16
+def area_totals(events):
+    """Give reviewers the same measured interval union used by route prose."""
+    groups = defaultdict(list)
+    for event in events:
+        if event['relation'] == 'traverse' and not crossing_feature(event['category']):
+            groups[event['label']].append(event)
+    totals = []
+    for label, records in groups.items():
+        intervals = merged_intervals(records)
+        length = sum(hi-lo for lo,hi in intervals)
+        totals.append(dict(label=label, interval_count=len(intervals), length_m=length,
+                           display_length=distance_text(length), intervals=intervals,
+                           fact_ids=[event['fact_id'] for event in records]))
+    return totals
 
 
 def image_url(pix):
@@ -112,12 +115,13 @@ def review_reports(config, out, retry_ids=None):
                           'administrative_profile':s.get('administrative_profile',{}),'counties':s['counties'],'villages':s.get('villages',[]),'admin_complete':s['admin_complete'],
                           'segments':s['segments'],'terrain':s.get('terrain',[]),'physical_parallel':s.get('physical_parallel',[]),
                           'design_profile':s.get('design_profile',{}), 'shared_ends':s.get('shared_ends',{}),
+                          'area_totals':area_totals(s['events']),
                           'display_values':{'description_length_km':f"{s['metrics']['length_m']/1000:.1f}",
                                             'description_straight_km':f"{s['metrics']['straight_distance_m']/1000:.1f}",
                                             'description_tortuosity':f"{s['metrics']['tortuosity']:.2f}",
                                             'comparison_length_km':f"{s['metrics']['length_m']/1000:.3f}",
                                             'comparison_tortuosity':f"{s['metrics']['tortuosity']:.3f}"},
-                          'events':[dict({k:e.get(k) for k in ('fact_id','label','category','start_m','end_m','relation','tunnel','source_uids')},tunnel_is_true=tunnel_mark(e.get('tunnel'))) for e in s['events']]}
+                          'events':[dict({k:e.get(k) for k in ('fact_id','label','category','start_m','end_m','length_m','relation','tunnel','source_uids')},tunnel_is_true=tunnel_mark(e.get('tunnel'))) for e in s['events']]}
                          for s in facts['schemes']]}
     if config.get('report_style')=='reference':
         for item in evidence['schemes']:item.pop('terrain',None)
@@ -181,7 +185,7 @@ def review_reports(config, out, retry_ids=None):
         if config.get('llm',{}).get('enabled'):
             text_limit = config.get('quality_review',{}).get('max_tokens',config['llm'].get('max_tokens',3000))
             jobs.append({'id':document['id']+'_text','kind':'text','config':dict(config['llm'],_purpose='review_text',max_tokens=text_limit),
-                'messages':[{'role':'system','content':'你是输电线路报告事实校对员。仅核对提供的证据和成稿，不补造业务事实。正文长度保留0.1km、曲折系数2位小数，比较表分别3位小数；精确显示值见display_values，正常四舍五入不是错误。分段长度及平行长度也保留0.1km。缺照片、复函、拆迁调查等明确写为待补是正确行为。返回纯JSON：{"verdict":"pass或needs_review","issues":[{"severity":"blocking或minor","description":"具体矛盾及位置"}],"summary":"简述"}。自然语言内部引用只能用中文「」或不加引号，不能有未转义的英文双引号。只判断document_text中的实际陈述，evidence中的JSON键值不是成稿原文。校对报告是否如实记录风险，不负责批准路线；报告包含真实规则冲突不是报告写错。若正文已指出具体对象、里程、角度和未满足规则，即为已披露；不要求在每一张表重复披露，也不能因方案有冲突而要求从比较表删掉它。表中列出对象不等于声称其合规。每条blocking必须说明成稿哪句错误陈述与哪项证据相反，不能把已如实描述的风险自身列为blocking。已明确披露为需复核的规则冲突不等于成稿错误，不得要求擅自改成已合规或正式否决；未披露而冒称无冲突才是错误。只有证据冲突、错误数值、冒称已批准才是blocking。无实质问题时issues必须为空数组，正确、一致、允许的取整不得列为问题。'},
+                'messages':[{'role':'system','content':'你是输电线路报告事实校对员。仅核对提供的证据和成稿，不补造业务事实。正文长度保留0.1km、曲折系数2位小数，比较表分别3位小数；精确显示值见display_values，正常四舍五入不是错误。生态等范围的段数和累计长度按area_totals核对，该字段由程序对全部同名穿越事件的里程区间取并集计算，并提供完整intervals和fact_ids。共线路段仍属于各自方案的全线路径，不能从各方案累计值中扣除。分段长度及平行长度也保留0.1km。缺照片、复函、拆迁调查等明确写为待补是正确行为。返回纯JSON：{"verdict":"pass或needs_review","issues":[{"severity":"blocking或minor","description":"具体矛盾及位置"}],"summary":"简述"}。自然语言内部引用只能用中文「」或不加引号，不能有未转义的英文双引号。只判断document_text中的实际陈述，evidence中的JSON键值不是成稿原文。校对报告是否如实记录风险，不负责批准路线；报告包含真实规则冲突不是报告写错。若正文已指出具体对象、里程、角度和未满足规则，即为已披露；不要求在每一张表重复披露，也不能因方案有冲突而要求从比较表删掉它。表中列出对象不等于声称其合规。每条blocking必须说明成稿哪句错误陈述与哪项证据相反，不能把已如实描述的风险自身列为blocking。已明确披露为需复核的规则冲突不等于成稿错误，不得要求擅自改成已合规或正式否决；未披露而冒称无冲突才是错误。只有证据冲突、错误数值、冒称已批准才是blocking。无实质问题时issues必须为空数组，正确、一致、允许的取整不得列为问题。'},
                             {'role':'user','content':__import__('json').dumps({'evidence':document_evidence(evidence,document['id']),'document_text':actual_text},ensure_ascii=False)}]})
         if config.get('quality_review',{}).get('vision') and config.get('vlm',{}).get('enabled'):
             for n,page in enumerate(pdf):

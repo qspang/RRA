@@ -179,3 +179,5 @@
   .letter-preview-tools {margin-left:0;justify-content:flex-start}
   .letter-preview-body .letter-empty {min-height:180px}
 }
+
+.gis-matters{width:100%;min-width:640px;border-collapse:collapse}.gis-matters td,.gis-matters th{padding:12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}.gis-matters small{display:block;white-space:normal;line-height:1.6}.gis-matters td:nth-child(2){max-width:420px;overflow-wrap:anywhere}.gis-matters input,.gis-matters select{max-width:100%;padding:8px;border:1px solid var(--line);border-radius:5px}.gis-matters [data-manual] input{width:100%;margin-top:8px}

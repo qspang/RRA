@@ -2,8 +2,9 @@ import {reportPages} from '../../modules/registry.mjs';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(url,body){
   const r=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
-  const data=await r.json();
-  if(!r.ok)throw Error(data.error||'报告读取失败');
+  const data=await r.json().catch(()=>null);
+  if(!r.ok)throw Error(data?.error||(r.status===401?'登录已过期，请重新登录工作台。':'报告请求失败（HTTP '+r.status+'），请稍后重试。'));
+  if(!data)throw Error('服务未返回有效报告数据，请稍后重试。');
   return data;
 }
 window.addEventListener('popstate',()=>{
@@ -142,13 +143,13 @@ export async function reader(host,jid,agent){
     return '<a class="rd-jump" href="'+esc(url.href)+'">'+(toBook?'查看合册原稿中的本节':'打开本节路径描述与审校')+' →</a>';
   }
   function reviewedBook(){
-    if(kind!=='description'||!doc.can_assemble||!host.closest('.rd-report')?.querySelector('.rd-book'))return '';
+    if(kind==='assembly'||!doc.can_assemble||!host.closest('.rd-report')?.querySelector('.rd-book'))return '';
     let links='';
     if(doc.book){
       const url=base()+'book-',q='?edition='+encodeURIComponent(doc.book.edition);
       links='<a href="'+url+'pdf'+q+'&amp;view=1" target="_blank" rel="noopener">预览审校合册</a> <a href="'+url+'docx'+q+'">合册 Word ↓</a> <a href="'+url+'pdf'+q+'">合册 PDF ↓</a>';
     }
-    return '<div class="rd-reviewed"><strong>审校合册</strong><small>汇入本任务已保存的 3.3.1 和 3.3.2 段落</small>'+
+    return '<div class="rd-reviewed"><strong>审校合册</strong><small>汇入描述、比选及南北合规分册已保存的段落</small>'+
       (links||'<button type="button" data-assemble>生成审校合册</button>')+'<span role="status"></span></div>';
   }
   function paint(){

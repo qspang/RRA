@@ -47,6 +47,8 @@ def credential(config):
         return value
     path = config.get('credential_file')
     if path:
+        if Path(path).suffix == '.json':
+            return _configured_key(json.loads(Path(path).read_text(encoding='utf-8')).get(name, ''))
         # Keep the key local to the request, without changing other providers' env.
         for line in Path(path).read_text(encoding='utf-8').splitlines():
             key, sep, value = line.partition('=')

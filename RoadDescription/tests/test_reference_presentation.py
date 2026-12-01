@@ -54,3 +54,20 @@ def test_review_format_suggestion_is_preserved_as_minor(monkeypatch):
         {'index':0,'classification':'suggestion_only','reason':'数据准确，只是格式建议'}]},{}))
     revised,trace=q.check_review_consistency({},raw)
     assert revised['issues'][0]['severity']=='minor' and trace['original_review']==raw
+
+
+def test_area_review_totals_union_overlaps_keep_gaps_and_last_shared_segment():
+    from road_description.quality_review import area_totals
+    events = [dict(label='生态红线', category='生态保护红线', relation='traverse',
+                   start_m=a, end_m=b, fact_id=str(i))
+              for i,(a,b) in enumerate([(0,100),(50,150),(200,300),(1000,1166)])]
+    events.append(dict(label='生态红线', category='生态保护红线', relation='contact',
+                       start_m=500, end_m=500, fact_id='contact'))
+    events.append(dict(label='高速', category='高速公路', relation='traverse',
+                       start_m=0, end_m=2000, fact_id='road'))
+    totals = area_totals(events)
+    assert len(totals) == 1
+    assert totals[0]['intervals'] == [[0,150],[200,300],[1000,1166]]
+    assert totals[0]['interval_count'] == 3 and totals[0]['length_m'] == 416
+    assert totals[0]['display_length'] == '416米'
+    assert totals[0]['fact_ids'] == ['0','1','2','3']

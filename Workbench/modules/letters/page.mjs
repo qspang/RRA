@@ -1,3 +1,4 @@
+import {importReportMatters} from './report-import.mjs';
 import {loadTemplate} from '../../shared/template.mjs';
 import {currentAccount,workspaceStorage} from '../../dist/session-ui.mjs';
 import {readLettersDocument} from '../../../ConsultationLetters/dist/letter-input-document.mjs';
@@ -200,7 +201,7 @@ export function renderLetters(e){
    connectionNotice: t?.status==='running'&&watcherErrors.has(t.id)?'<div class="notice" role="status">任务状态连接暂时中断，正在自动重试。</div>':'',
    agreementCount: input.agreements.length,
    simulationHelp: t?.simulation?'<p class="muted">下方展示模拟副本中的单位，点击“返回真实资料”恢复编辑。</p>':'',
-   inputActions: t?.simulation?'':`<div class="letter-input-actions">${button('confirm-list','确认清单','small',disabled)}${button('add','＋ 新增','small',disabled)}${button('edit-table','表格编辑','small',disabled)}</div>`,
+   inputActions: t?.simulation?'':`<div class="letter-input-actions">${button('import-report','从路径报告导入','small',disabled)}${button('confirm-list','确认清单','small',disabled)}${button('add','＋ 新增','small',disabled)}${button('edit-table','表格编辑','small',disabled)}</div>`,
    searchQuery: esc(agreementQuery),
    clearHidden: agreementQuery?'':'hidden',
    searchSummary: esc(searchSummary(rankedAgreements,agreementQuery)),
@@ -278,6 +279,17 @@ export async function handleLetters(b){try{const op=b.dataset.op,i=Number(b.data
  if(op==='materials-checklist'){if(!t)throw new Error('请先生成任务');return await downloadExport(t,'materials-docx')}
  if(op==='confirm-list')return confirmList();
  if(op==='import-table')return openLetterTableImport(env,b.dataset.createProject==='true'?emptyLettersInput():structuredClone(state.input),api,b.dataset.createProject==='true'?parsed=>applyTableInput({...parsed,newProject:true,createOnly:true}):applyTableInput);
+ if(op==='import-report'){
+  const local=state,storageKey=key;
+  return await importReportMatters(env,api,structuredClone(state.input),async additions=>{
+   if(state!==local||key!==storageKey)throw new Error('当前工程已切换，请在对应工程重新导入');
+   const fresh=additions.filter(a=>!state.input.agreements.some(x=>x.recipientEvidence?.sourceJob===a.recipientEvidence.sourceJob&&x.recipientEvidence?.relationId===a.recipientEvidence.relationId));
+   const input={...state.input,agreements:[...state.input.agreements,...fresh]};
+   validateLettersInput(input);state.input=input;
+   state.selected=[...new Set([...(state.selected||[]),...fresh.map(a=>a.id)])];
+   active=0;await syncInput({refresh:true});
+  });
+ }
  if(op==='edit-table')return editLetterTable(env,structuredClone(state.input),parsed=>applyTableInput({...parsed,selectedIds:selectedAgreements().map(a=>a.id).filter(id=>parsed.input.agreements.some(a=>a.id===id))}));
  if(op==='manage-templates')return await templateManager(env,api);
  if(op==='manage-directory')return await directoryManager(env,api,state.input);

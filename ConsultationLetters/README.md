@@ -43,6 +43,8 @@ docker compose --env-file database.env up -d --wait
 
 四个板块的页面与工程切换由仓库根目录的 `Workbench/` 统一装配。维护函件页面从 `../Workbench/modules/letters/index.html`、`page.mjs` 和 `style.css` 开始，目录分工见[总台开发说明](../Workbench/README.md)。账号、数据交接与代理配置见[仓库使用说明](../README.md#统一工作台)。
 
+协议清单的「从路径报告导入」可读取当前工程版本已生成的报告，选择北或南一个方案，把 GIS 重要地物事件及里程导入为征询事项。窗口按维护目录列出单位候选，需要人工勾选事项并填写核对人员；无单位匹配可先留空，手填单位需要管理归属依据。导入保留任务、方案、事件编号和事实文件哈希，不改写原有目录。随后补充专项资料及附件，按既有流程确认清单、起草和审校。前端入口是 `Workbench/modules/letters/report-import.mjs`，空间事实提取在 `RoadDescription/road_description/letter_candidates.py`，单位匹配复用 `backend/letter-resources.mjs`。
+
 ## 测试及接口
 
 - `npm test` 运行函件规则、工程、数据库、检索与版式的单元测试。

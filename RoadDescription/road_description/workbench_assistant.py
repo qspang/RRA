@@ -80,7 +80,9 @@ def question_messages(body, blocks, edits, doc):
 
 
 def interactive_call(manager, folder, kind, channel, purpose, messages, validate):
-    cfg = manager.base.get(channel, {})
+    import copy
+    with manager.lock:
+        cfg = copy.deepcopy(manager.base.get(channel, {}))
     audit = dict(at=datetime.now(timezone.utc).isoformat(timespec='seconds'), document=kind,
                  purpose=purpose, channel=channel, model=cfg.get('model_id'), status='failed')
     start = time.monotonic()

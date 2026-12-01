@@ -52,3 +52,7 @@
 
 .usage-section + .usage-section { margin-top: 22px; }
 .usage-section h3 { margin: 0 0 12px; }
+
+.model-config-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.model-config-grid input{min-width:0;width:100%}@media(max-width:600px){.model-config-grid{grid-template-columns:1fr}}
+#report-model-form input[type=password]{border:1px solid #d7e4da;background:#fff;border-radius:5px;padding:9px 11px;color:var(--ink);min-width:0}
+#report-model-form .model-settings-options{gap:8px;margin-top:4px;padding-top:12px}

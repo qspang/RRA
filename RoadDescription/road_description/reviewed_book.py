@@ -56,6 +56,8 @@ def apply_revisions(description, assembly, edits):
     for _, section, text, paragraph in route_paragraphs(assembly):
         targets[section, text].append(paragraph)
     originals = list(route_paragraphs(description))
+    if not set(edits).issubset({idx for idx, _, _, _ in originals}):
+        raise ValueError('路径描述中有修订段落未包含在合册范围，请核对后再合并。')
     source_counts = defaultdict(int)
     for _, section, text, _ in originals:
         source_counts[section, text] += 1
@@ -75,7 +77,7 @@ def apply_revisions(description, assembly, edits):
 
 def render_reviewed_book(source, book, edits, directory, soffice):
     doc = Document(book)
-    applied = apply_revisions(Document(source), doc, edits)
+    applied = apply_all_revisions(source, doc) if isinstance(source, list) else apply_revisions(Document(source), doc, edits)
     check_document(doc)
     entries = [(p,m) for p in doc.paragraphs if (m := TOC_ENTRY.match(p.text.strip()))]
     path = Path(directory)/'审校合册.docx'
@@ -108,13 +110,113 @@ def current_book(folder, assembly, draft):
         return None
     files = folder/'revisions'/'books'/info['edition']
     if all((files/('审校合册.'+ext)).is_file() for ext in ('pdf','docx')):
-        return info
+        return {key:value for key,value in info.items() if key != 'sources'}
     return None
 
 
 def task_reviewed_book(folder, description, assembly):
+    manifest = folder/'revisions/book.json'
+    if manifest.is_file():
+        info = read_json(manifest)
+        if info.get('sources') != book_sources(folder):
+            return None
+        return current_book(folder, assembly, {'book':info})
+    if any(item['edits'] for item in book_sources(folder) if item['kind']!='description'):
+        return None
     revisions = folder/'revisions'/'description'
     if not revisions.is_dir() or not description.is_file():
         return None
     saved = revisions/(file_hash(description)+'.json')
     return current_book(folder, assembly, read_json(saved)) if saved.is_file() else None
+
+
+def book_sources(folder):
+    from .report_files import GROUPS
+    result = []
+    for kind, group, index in [('description','description',0),('comparison','comparison',0),
+                               ('upper','compliance',0),('lower','compliance',1)]:
+        path = folder/'output'/(GROUPS[group][1][index]+'.docx')
+        if not path.is_file():
+            continue
+        signature = file_hash(path)
+        saved = folder/'revisions'/kind/(signature+'.json')
+        draft = read_json(saved) if saved.is_file() else {'version':0,'edits':{}}
+        result.append(dict(kind=kind, path=str(path), source=signature,
+                           version=draft['version'], edits=draft['edits']))
+    return result
+
+
+def scoped_paragraphs(doc, kind):
+    section = 'intro' if kind in ('upper','lower') else None
+    scheme = kind if kind in ('upper','lower') else None
+    for index, element in enumerate(doc.element.body):
+        if element.tag != qn('w:p'):
+            continue
+        paragraph = Paragraph(element, doc)
+        text = paragraph.text.strip()
+        if not text or TOC_ENTRY.match(text):
+            continue
+        match = SECTION.match(text)
+        if match:
+            section = match[1]
+            if kind == 'assembly':
+                scheme = None
+            continue
+        if kind == 'assembly':
+            if text in ('北方案','南方案'):
+                scheme = 'upper' if text=='北方案' else 'lower'
+                continue
+            if text in ('北方案核查依据与范围','南方案核查依据与范围'):
+                section, scheme = 'intro', 'upper' if text.startswith('北') else 'lower'
+                continue
+            if text in ('北方案核查结论与待办','南方案核查结论与待办'):
+                section, scheme = 'conclusion', 'upper' if text.startswith('北') else 'lower'
+                continue
+            if text in ('路径合规性分析：核查依据与范围','南北方案核查结论与待办'):
+                section, scheme = None, None
+                continue
+        if kind in ('upper','lower') and text=='本方案核查结论与待办':
+            section = 'conclusion'
+            continue
+        if section is None or (kind=='description' and section not in ROUTES):
+            continue
+        yield str(index), (section, scheme, text), paragraph
+
+
+def apply_all_revisions(sources, assembly):
+    targets = defaultdict(list)
+    for _, key, paragraph in scoped_paragraphs(assembly, 'assembly'):
+        targets[key].append(paragraph)
+    changes = {}
+    labels = {'description':'路径描述','comparison':'方案比选','upper':'北方案合规','lower':'南方案合规'}
+    for source in sources:
+        if not source['edits']:
+            continue
+        rows = list(scoped_paragraphs(Document(source['path']), source['kind']))
+        counts = defaultdict(int)
+        for _, key, _ in rows:
+            counts[key] += 1
+        occurrences = defaultdict(int)
+        covered = set()
+        for idx, key, _ in rows:
+            position = occurrences[key]
+            occurrences[key] += 1
+            if idx not in source['edits']:
+                continue
+            covered.add(idx)
+            if len(targets[key]) != counts[key]:
+                raise ValueError(labels[source['kind']]+'中有原段落无法唯一匹配合册，请核对章节和版本。')
+            # The assembly preserves paragraph order within a section and scheme.
+            paragraph = targets[key][position]
+            value = source['edits'][idx]
+            identity = paragraph._p
+            if identity in changes and changes[identity][1] != value:
+                raise ValueError('路径描述与比选对同一段落保存了不同修改，请统一修改内容后生成合册。')
+            changes[identity] = (paragraph, value)
+        if set(source['edits']) != covered:
+            raise ValueError(labels[source['kind']]+'中有修订段落未包含在合册范围，请核对后再合并。')
+    if not changes:
+        raise ValueError('请先保存需要汇入合册的段落修改。')
+    for paragraph, value in changes.values():
+        set_text(paragraph, value)
+    return len(changes)

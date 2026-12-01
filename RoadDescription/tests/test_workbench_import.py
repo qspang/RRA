@@ -78,3 +78,78 @@ def test_current_report_migrates_legacy_links_and_keeps_complete_regular_files(t
     assert not publish_workbench_files(job)
     assert (current/'完整报告.pdf').stat().st_size > 0
     assert not publish_workbench_files(jobs/'incomplete')
+
+
+def test_retry_preserves_kml_and_project_without_overwriting_report(tmp_path):
+    from road_description.io import read_json, write_json
+
+    seed = tmp_path/'seed'
+    seed.mkdir()
+    write_json(seed/'map.json', {
+        'geo_meta':{'working_crs':'EPSG:3857','offset':[0,0]},
+        'planning_bounds':[[-100,-100],[2000,-100],[2000,1000],[-100,1000]]})
+    (seed/'map.raw.json.gz').write_bytes(b'snapshot')
+    config = tmp_path/'config.json'
+    write_json(config, {'output_dir':str(seed), 'route_source':'kml', 'start':[0,0],
+                        'agents':{}, 'llm':{'model_id':'old-model'}})
+    app = create_app(config, tmp_path/'jobs', authenticated=False)
+    manager = app.extensions['reports']
+    manager.pool.submit = Mock()
+    client = app.test_client()
+    response = client.post('/api/kml-jobs', data={
+        'projectId':'project-a', 'projectVersion':'v2',
+        'upper':(kml([(0,0),(.005,.004),(.012,0)]),'north.kml'),
+        'lower':(kml([(0,0),(.005,.001),(.012,0)]),'south.kml')})
+    assert response.status_code == 202
+    jid = response.json['id']
+    original = manager.folder(jid)
+    retry_url = '/api/kml-jobs/'+jid+'/retry'
+    assert client.post(retry_url).status_code == 409
+    state = read_json(original/'job.json')
+    state['status'] = 'interrupted'
+    write_json(original/'job.json', state)
+    write_json(original/'revisions/description/saved.json', {'text':'人工修订'})
+    (original/'output/report.pdf').write_bytes(b'original')
+    manager.base['llm']['model_id'] = 'new-model'
+    retry = client.post(retry_url)
+    assert retry.status_code == 202
+    new_id = retry.json['id']
+    assert new_id != jid
+    new = manager.folder(new_id)
+    new_config = read_json(new/'config.json')
+    assert new_config['llm']['model_id'] == 'new-model'
+    assert new_config['output_dir'] == str(new/'output')
+    assert read_json(new/'job.json')['retry_of'] == jid
+    assert read_json(new/'job.json')['project_id'] == 'project-a'
+    assert read_json(new/'job.json')['project_version'] == 'v2'
+    for side in ('upper','lower'):
+        old_record = read_json(original/'output'/side/'response.json')
+        new_record = read_json(new/'output'/side/'response.json')
+        assert new_record['sha256'] == old_record['sha256']
+        assert str(new/'output'/side) in new_record['source']
+    assert not (new/'revisions').exists()
+    assert not (new/'output/report.pdf').exists()
+    assert read_json(original/'revisions/description/saved.json')['text'] == '人工修订'
+    assert (original/'output/report.pdf').read_bytes() == b'original'
+    assert client.post(retry_url).json['id'] == new_id
+    assert manager.pool.submit.call_count == 2
+    # Once that attempt has ended, another retry may be created.
+    followup = read_json(new/'job.json')
+    followup['status'] = 'failed'
+    write_json(new/'job.json', followup)
+    assert client.post(retry_url).json['id'] != new_id
+
+
+def test_upload_errors_are_actionable_json(tmp_path):
+    config = tmp_path/'config.json'
+    config.write_text(json.dumps({'output_dir':str(tmp_path/'missing')}))
+    app = create_app(config, tmp_path/'jobs', authenticated=False)
+    client = app.test_client()
+    missing = client.post('/api/kml-jobs', data={})
+    assert missing.status_code == 400 and '地图快照' in missing.json['error']
+    assert not list((tmp_path/'jobs').iterdir())
+    assert client.post('/api/kml-jobs', data=b'x'*(6*1024*1024)).status_code == 413
+    oversized = client.post('/api/kml-jobs', data=b'x'*(6*1024*1024))
+    assert '大小限制' in oversized.json['error']
+    invalid = client.get('/api/unknown')
+    assert invalid.status_code == 404 and invalid.json['error']

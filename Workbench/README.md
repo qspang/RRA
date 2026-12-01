@@ -33,6 +33,7 @@
 | --- | --- |
 | `dist/index.html`、`dist/entry.mjs`、`dist/app.mjs` | 工作台外壳、侧栏导航、工程管理弹窗和业务页面装配 |
 | `dist/session-ui.mjs`、`dist/account.css` | 登录、账号管理、Token 明细和账号菜单 |
+| `dist/report-model-settings.mjs`、`dist/model-settings.mjs` | 分别配置报告 LLM/VLM、征询函模型；密钥由后端保存，不写浏览器存储 |
 | `backend/` | 账号校验、角色权限、会话和按账号记账 |
 | `shared/projects/` | 工程目录、当前工程与版本、工程导入及数据库同步 |
 | `shared/reports/` | KML 导入、任务轮询、合册、文档阅读、公共段落审校和报告样式 |
@@ -41,3 +42,18 @@
 | `../ConsultationLetters/` | 征询函业务 API、起草规则、导入校验及文档导出。浏览器与 Node 共用的纯数据规则保存在 `dist/`。 |
 
 本机配置、服务依赖与换机步骤见[仓库 README](../README.md)。在 RRA 根目录可运行 `(cd ConsultationLetters && npm test)` 和 `(cd RoadDescription && .venv/bin/python -m pytest -q)`；浏览器联测需要 Chrome、Playwright 及 Node.js 22+。
+
+
+## 失败恢复与审校导出
+
+报告页对生成失败、服务中断、已取消和待复核的任务提供“使用原 KML 重新生成”。确认后，后端沿用该任务的两条 KML、地图快照和工程版本，以当前报告服务加载的模型及审校配置创建新任务。新任务记录来源任务编号，重复点击会返回已排队的重试任务。手工修改工程配置文件后需重启服务；网页保存模型配置后立即供后续任务使用。
+
+段落审校保存后，可下载对应分册的审校 Word/PDF。在路径描述、比选或合规页点击“生成审校合册”，会汇入本任务四份分册已保存的正文修订。后端按章节、南北方案、原文和段落次序对应，重排目录页码。描述和比选对同一段保存不同文字时会拒绝合并并提示冲突；任一分册再次修改后，需重新生成合册。原稿保留。表格、图件和 GIS 量算仍采用生成时的版本。
+
+设置菜单中的“征询函模型配置”用于征询函，“路径报告模型配置”用于三个报告智能体及文字、图像问答。两个入口只对管理员开放。报告配置保存于 `RoadDescription/.secrets/report-models.json`，重启后恢复，空密钥保留原值；只有勾选清除才删除。测试已保存配置会真实调用相应模型，并登记账号 Token。报告任务提交时保存独立的凭据快照，换机时须随私有任务目录一起迁移，不能提交 Git。
+
+## GIS 征询事项导入
+
+`modules/letters/report-import.mjs` 负责报告选择、南北方案选择、单位候选、人工核对和加入清单。后端由 `RoadDescription/road_description/letter_candidates.py` 从 GIS 事实准备事项，经 `/api/kml-jobs/<id>/letter-candidates` 返回来源编号、区县代码、里程和空间关系；工程或版本不一致返回 409。
+
+单位匹配沿用 `ConsultationLetters/backend/letter-resources.mjs` 的类型、区划或对象、有效期和关系规则。`POST /api/v1/letter-resources` 的 `recommend` 支持临时 `relations`，只预览候选，不写回单位目录和原有关系。人工确认后的来源证据随协议事项保存到当前工程，再接入已有函件起草、附件和复核流程。无目录匹配可留空待补，手填单位须填写管理归属依据。

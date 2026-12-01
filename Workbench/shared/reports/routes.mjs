@@ -80,7 +80,7 @@ function deliveryPanel() {
   let reviewed='';
   if(job.reviewed_book){
     const edition=encodeURIComponent(job.reviewed_book.edition),path='/api/kml-jobs/'+selected+'/document/description/book-';
-    reviewed='<div class="rd-reviewed"><strong>审校合册</strong><small>已汇入 '+job.reviewed_book.applied+' 段路径描述</small>'+
+    reviewed='<div class="rd-reviewed"><strong>审校合册</strong><small>已汇入 '+job.reviewed_book.applied+' 段修订正文</small>'+
       '<a href="'+path+'pdf?edition='+edition+'&amp;view=1" target="_blank" rel="noopener">打开审校 PDF ↗</a>'+
       '<a href="'+path+'docx?edition='+edition+'">下载审校合册 Word</a></div>';
   }
@@ -119,6 +119,7 @@ function draw(){
   const history=ids.map(id=>'<option value="'+escape(id)+'" '+(id===selected?'selected':'')+'>'+escape(historyLabel(id))+'</option>').join('');
   const current=job?.active?.replace('route_','');
   const canCancel=['running','queued'].includes(job?.status);
+  const canRegenerate=['failed','interrupted','cancelled','review_required'].includes(job?.status);
   const summaries=(job?.summary||[]).map(r=>'<tr><th>'+escape(r.name)+'</th><td>'+r.km.toFixed(3)+' km</td><td>'+r.tortuosity.toFixed(3)+'</td><td>'+escape(r.counties.join('、'))+'</td></tr>').join('');
   const evidence=summaries?'<section class="rd-evidence"><h3>沿线路径</h3><table><thead><tr><th>方案</th><th>长度</th><th>曲折系数</th><th>行经县区</th></tr></thead><tbody>'+summaries+'</tbody></table></section>':'';
   const map=job?.has_map?'<details class="rd-map"><summary>查看南北方案与敏感区叠加图</summary><a href="/api/kml-jobs/'+selected+'/map" target="_blank" rel="noopener"><img loading="lazy" src="/api/kml-jobs/'+selected+'/map" alt="南北方案与沿线敏感区叠加图"></a></details>':'';
@@ -133,11 +134,11 @@ function draw(){
     status:'<div class="rd-status" role="status"><div class="route-status"><small>报告状态</small><strong>'+escape(status)+'</strong>'+escape(groups[current]||'')+'</div>'+metrics+'</div>',
     delivery:deliveryPanel(),
     error:(error||job?.error?'<p role="alert">'+escape(error||job.error)+'</p>':'')+
-      (job?.status==='failed'?'<a href="/api/reports/'+selected+'/log" target="_blank" rel="noopener">查看任务日志</a>':'')+
       (error?'<button id="rd-retry">重新读取任务</button>':''),
     reader:hasReader?'<div id="rd-reading"></div>':'', filesAttributes:hasReader?'':'open',
     cards:visible.map(card).join(''), preview, evidence, map,
-    actions:'<div class="rd-actions">'+(canCancel?'<button id="rd-cancel">取消生成</button>':'')+'<button id="rd-demo">返回原工作空间</button></div>'
+    actions:'<div class="rd-actions"><a href="/api/reports/'+selected+'/log" target="_blank" rel="noopener">查看任务日志</a>'+(canCancel?'<button id="rd-cancel">取消生成</button>':'')+
+      (canRegenerate?'<button id="rd-regenerate">使用原 KML 重新生成</button>':'')+'<button id="rd-demo">返回原工作空间</button></div>'
   };
   const html=page ? page.render(slots,job) :
     '<section class="rd-report"><header><div><p>'+slots.projectTitle+'</p><h1>'+escape(groups[key]||'报告总览')+'</h1></div>'+slots.history+'</header>'+
@@ -173,6 +174,16 @@ function draw(){
   });
   page?.mount?.(main,job);
   const retry=main.querySelector('#rd-retry');if(retry)retry.onclick=refresh;
+  const regenerate=main.querySelector('#rd-regenerate');
+  if(regenerate)regenerate.onclick=async()=>{
+    if(!window.confirm('将使用原南北方案和地图，以当前服务的模型配置创建新任务，重新生成报告并消耗 Token。继续？'))return;
+    const sourceId=selected,sourceProject=project;
+    regenerate.disabled=true;
+    try{
+      const result=await request('/api/kml-jobs/'+sourceId+'/retry',{method:'POST'});
+      if(sourceProject===project&&sourceId===selected)enterTask(result.id);
+    }catch(e){error=e.message;draw();}finally{regenerate.disabled=false;}
+  };
   const cancel=document.querySelector('#rd-cancel');if(cancel)cancel.onclick=async()=>{try{await request('/api/reports/'+selected+'/cancel',{method:'POST'});refresh();}catch(e){error=e.message;draw();}};
 }
 async function refresh(){

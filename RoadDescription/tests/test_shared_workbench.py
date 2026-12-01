@@ -14,6 +14,7 @@ import requests
 from werkzeug.serving import make_server
 
 from road_description.service import create_app
+from road_description.io import write_json
 
 
 def test_shared_session_and_project_lifecycle(tmp_path, monkeypatch):
@@ -81,6 +82,18 @@ def test_shared_session_and_project_lifecycle(tmp_path, monkeypatch):
         pw.expect(page.locator('#account-add')).to_be_visible()
         page.locator('#dialog [data-action=close]').first.click()
         page.locator('[data-action=settings]').click()
+        page.locator('[data-action=report-model-settings]').click()
+        page.locator('#report-model-form [name=api_base]').fill('https://models.example.test/v1')
+        page.locator('#report-model-form [name=model_id]').fill('browser-test-model')
+        page.locator('#report-model-form [name=api_key]').fill('browser-test-key')
+        page.locator('#report-model-save').click()
+        pw.expect(page.locator('#report-model-form [role=status]')).to_contain_text('配置已保存')
+        assert page.locator('#report-model-form [name=api_key]').input_value() == ''
+        page.locator('#report-model-save').click()
+        pw.expect(page.locator('#report-model-form [role=status]')).to_contain_text('配置已保存')
+        assert page.request.get(base+'/api/report-models').json()['models']['llm']['key_configured']
+        page.locator('#dialog [data-action=close]').first.click()
+        page.locator('[data-action=settings]').click()
         page.locator('[data-action=account-usage]').click()
         pw.expect(page.locator('#dialog .usage-section')).to_have_count(2)
         page.locator('#dialog [data-action=close]').first.click()
@@ -107,6 +120,38 @@ def test_shared_session_and_project_lifecycle(tmp_path, monkeypatch):
                 pw.expect(page.locator('.rd-empty')).to_be_visible()
             else:
                 pw.expect(page.locator('.letter-preview')).to_be_visible()
+        # GIS -> current project report -> directory preview -> confirmed draft matters.
+        stored = page.evaluate("Object.keys(localStorage).filter(k=>k.includes('tx-letters-v2-')).map(k=>JSON.parse(localStorage[k]))")
+        letter_input = next(item['input'] for item in stored if item.get('input',{}).get('project',{}).get('name')=='测试线路甲')
+        project = letter_input['project']
+        jid = 'e'*32
+        folder = tmp_path/'jobs'/jid
+        write_json(folder/'job.json',dict(id=jid,source='kml',status='completed',title='浏览器联测报告',
+                    project_id=project['id'],project_version=project['version'],created_at='2026-12-02T09:00:00+08:00'))
+        write_json(folder/'output/agents/assembly/result.json',{})
+        event=dict(category='高速公路',label='测试高速',feature_uid='highway-test',relation='cross',start_m=1234,end_m=1234,fact_id='E1')
+        scheme=dict(id='upper',name='北方案',metrics={'length_m':5000},events=[event])
+        write_json(folder/'output/route_facts.json',dict(schemes=[scheme,{**scheme,'id':'lower','name':'南方案'}]))
+        mismatch=page.request.get(base+f'/api/kml-jobs/{jid}/letter-candidates?projectId=wrong').status
+        assert mismatch==409
+        resources=page.request.get(base+'/api/v1/letter-resources').json()
+        page.locator('[data-op=import-report]').click()
+        page.locator('#gis-load').click()
+        pw.expect(page.locator('.gis-matters')).to_contain_text('测试高速')
+        page.locator('[data-pick="0"]').check()
+        page.locator('#gis-reviewer').fill('浏览器核验人员')
+        page.locator('#gis-confirm').check()
+        page.locator('#gis-apply').click()
+        pw.expect(page.locator('#dialog')).not_to_be_visible()
+        stored=page.evaluate("Object.keys(localStorage).filter(k=>k.includes('tx-letters-v2-')).map(k=>JSON.parse(localStorage[k]))")
+        imported=next(a for item in stored for a in item.get('input',{}).get('agreements',[]) if a.get('recipientEvidence',{}).get('sourceJob')==jid)
+        assert imported['unit']=='' and imported['scope']=='K1.234'
+        assert imported['recipientEvidence']['spatialReviewedBy']=='浏览器核验人员'
+        assert page.request.get(base+'/api/v1/letter-resources').json()==resources
+        page.locator('[data-op=import-report]').click()
+        page.locator('#gis-load').click()
+        pw.expect(page.locator('#dialog')).to_contain_text('本次读取 0 项')
+        page.keyboard.press('Escape')
         manage.click()
         page.locator('[data-action=delete-listed-project]').click()
         page.locator('#delete-project-submit').click()
@@ -120,6 +165,9 @@ def test_shared_session_and_project_lifecycle(tmp_path, monkeypatch):
         r=ordinary.post(base+'/api/v1/auth/login',data={'username':'ordinary','password':password})
         assert r.ok and not r.json()['user']['mustChangePassword']
         assert ordinary.get(endpoint).status==403
+        assert ordinary.get(base+'/api/report-models').status==403
+        assert ordinary.post(base+'/api/report-models',data={'channel':'llm'}).status==403
+        assert ordinary.post(base+'/api/report-models/test',data={'channel':'llm'}).status==403
         assert ordinary.get(base+'/api/kml-jobs/recent').ok
         report=ordinary.get(base+'/api/v1/usage').json()
         assert [row['id'] for row in report['accounts']]==[account['id']]

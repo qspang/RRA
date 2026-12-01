@@ -25,8 +25,6 @@
         <p id="letter-agreement-search-status" class="letter-search-status" role="status" aria-live="polite">{{searchSummary}}</p>
       </div>
       <div class="letter-agreements-items{{scrollableClass}}" data-list-key="{{listKey}}" role="region" aria-label="协议清单事项列表" {{listTabIndex}}>{{agreementRows}}</div>
-      <div class="actions">{{downloadInput}}</div>
-      <p class="muted">支持一般、接地极、河道、公路、压矿、民航、铁路、地震及军事协调模板。</p>
     </div>
   </section>
   <section class="panel letter-preview">
@@ -40,7 +38,7 @@
     <div class="panel-head">
       <h2>资料检查与复核记录</h2>{{checklistButton}}</div>
     <div class="bodypad">{{reviewRecords}}
-      <p class="muted">{{attachmentNote}}</p>
+      {{attachmentNote}}
     </div>
   </section>
 </div>

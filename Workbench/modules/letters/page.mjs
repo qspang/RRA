@@ -38,7 +38,7 @@ async function applyTableInput(parsed){
   delete state.listConfirmation;delete state.simulationView;active=0;
   await syncInput();
  }
- env.toast('已导入 '+next.agreements.length+' 项协议'+(parsed.selectedIds?'，按表格勾选 '+parsed.selectedIds.length+' 项':next.agreements.length>30?'，本次勾选前30项':'')+'，请核对后确认清单');
+ env.toast('已导入 '+next.agreements.length+' 项协议'+(parsed.selectedIds?'，按表格勾选 '+parsed.selectedIds.length+' 项':next.agreements.length>30?'，本次勾选前30项':'')+'，请核对本轮收函单位和事项');
 }
 function button(action,label,cls='',extra=''){return `<button class="${cls}" data-action="letter-ui" data-op="${action}" ${extra}>${label}</button>`}
 function field(id,label,value='',type='text'){return `<label class="field"><span>${esc(label)}</span>${type==='textarea'?`<textarea id="${id}" rows="3">${esc(value)}</textarea>`:`<input id="${id}" type="${type}" ${type==='number'?'step="any"':''} value="${esc(value)}">`}</label>`}
@@ -201,7 +201,7 @@ export function renderLetters(e){
    connectionNotice: t?.status==='running'&&watcherErrors.has(t.id)?'<div class="notice" role="status">任务状态连接暂时中断，正在自动重试。</div>':'',
    agreementCount: input.agreements.length,
    simulationHelp: t?.simulation?'<p class="muted">下方展示模拟副本中的单位，点击“返回真实资料”恢复编辑。</p>':'',
-   inputActions: t?.simulation?'':`<div class="letter-input-actions">${button('import-report','从路径报告导入','small',disabled)}${button('confirm-list','确认清单','small',disabled)}${button('add','＋ 新增','small',disabled)}${button('edit-table','表格编辑','small',disabled)}</div>`,
+   inputActions: t?.simulation?'':`<div class="letter-input-actions">${button('import-report','从路径报告导入','small',disabled)}${button('add','＋ 新增','small',disabled)}${button('edit-table','批量编辑','small',disabled)}</div>`,
    searchQuery: esc(agreementQuery),
    clearHidden: agreementQuery?'':'hidden',
    searchSummary: esc(searchSummary(rankedAgreements,agreementQuery)),
@@ -209,13 +209,12 @@ export function renderLetters(e){
    listKey: esc(k),
    listTabIndex: input.agreements.length>8?'tabindex="0"':'',
    agreementRows: rankedAgreements.map(({agreement:a,index:i})=>`<div class="letter-agreement" id="${esc('letter-agreement-'+a.id)}"><label class="checklabel"><input type="checkbox" data-action="letter-ui" data-op="select" data-id="${esc(a.id)}" ${selected.includes(a.id)?'checked':''} ${busy||t?.simulation?'disabled':''}><b>${esc(a.unit||'单位待填写')}</b></label><small>${esc(TYPE_LABELS[a.type])} · ${esc(a.status)}<br>${esc(a.scope)}</small><div class="actions">${t?.simulation?'':button('agreement','编辑','small',`data-index="${i}" ${disabled}`)}${t?.simulation?'':button('attachments','附件','small',`data-index="${i}" ${disabled}`)}${t?.simulation?'':button('remove-agreement','删除','small',`data-id="${esc(a.id)}" ${disabled}`)}</div></div>`).join(''),
-   downloadInput: button('download-input','下载输入 JSON','small',!input.project.id?'disabled':''),
    selectionStatus: ls.length?`<span class="tag">已选 ${ls.length} 项 · 已生成 ${ls.filter(x=>['draft','incomplete','needs_rewrite','confirmed','simulated'].includes(x.status)).length} 份</span>`:'<span class="tag gray">未选择单位</span>',
    draftingAction,
    preview: ls.length?`<div class="letter-tabs" role="group" aria-label="选择函件">${ls.map((x,i)=>button('tab',esc(x.unit),'small '+(i===active?'primary':''),`data-index="${i}"`)).join('')}</div>${l.status==='not_generated'?pendingPreview(l):letterPreview(t,l,busy,changed)}`:emptyPreview(input),
    checklistButton: t?button('materials-checklist','下载资料清单','small'):'',
    reviewRecords: l&&l.status!=='not_generated'?`<p>协议编号：${esc(l.agreementIds.join('、'))}<br>路径：${esc(input.route.id)} · ${esc(t.projectVersion)}</p>${l.missingFields.length?materialsPanel(l):inProgress(l)?'<span class="tag amber">资料已齐，正文仍在生成或检查</span>':l.status==='failed'?'<span class="tag amber">正文未通过生成或检查，请查看失败原因</span>':l.status==='needs_rewrite'?'<span class="tag amber">资料已更新，正文待重写或人工修订</span>':l.status==='simulated'?'<span class="tag">检查通过，已模拟确认（未经人工复核）</span>':l.status==='confirmed'?'<span class="tag">已人工复核</span>':'<span class="tag">检查通过，可提交人工复核</span>'}${(l.validationChecks||[]).map(c=>`<p class="muted">${esc(c.field)} · ${c.status==='passed'?'目录匹配通过':c.status==='failed'?'检查失败':'需人工核对'}<br>${esc(c.detail)}</p>`).join('')}${l.recipientEvidence?`<details><summary>收函单位确认依据</summary><p>${esc(l.recipientEvidence.evidence)}<br>${esc(l.recipientEvidence.basis)}<br>${esc(l.recipientEvidence.confirmedBy)} · ${esc(l.recipientEvidence.confirmedAt)}</p></details>`:''}${warnings.map(w=>`<p class="notice">${esc(w)}</p>`).join('')}<hr><p><b>生成记录</b><br>${esc(l.generation.model||(t.mode==='llm'?'等待模型完成':'固定模板'))}<br>${esc(l.generation.at||t.createdAt)}</p>${t.simulation?.confirmations?.filter(c=>c.letterId===l.id).map(c=>`<div class="checkcard"><b>自动模拟确认</b>${esc(c.note)}<small>${esc(c.at)}</small></div>`).join('')||''}${l.confirmations.map(c=>`<div class="checkcard"><b>${esc(c.reviewer)} · 修订 ${c.revision}</b>${esc(c.note)}<small>${esc(c.at)}${l.status!=='confirmed'||c!==l.confirmations.at(-1)?' · 历史记录，当前版本需重新复核':''}</small></div>`).join('')}`:l?`<p>当前单位：${esc(l.unit)}</p><p>该单位尚未生成函件，起草后显示资料检查与复核记录。</p>`:'<p>勾选协议事项后，查看对应单位的资料检查与复核记录。</p>',
-   attachmentNote: t?.simulation?'模拟参数由模型补齐，附件为测试文字文件；原始输入不会被覆盖。':'数值直接引用输入；实际图纸和坐标表保存在本机后端，打包时原样附入。'
+   attachmentNote: t?.simulation?'<p class="muted">模拟参数由模型补齐，附件为测试文字文件；原始输入不会被覆盖。</p>':''
  });
 }
 async function syncInput({refresh=false}={}){
@@ -325,7 +324,7 @@ export async function handleLetters(b){try{const op=b.dataset.op,i=Number(b.data
   env.toast('协议事项已删除');return;
  }
  if(op==='remove-asset'){state.input.agreements[i].attachments.splice(Number(b.dataset.asset),1);await syncInput();return attachments(i)}
- if(op==='json')return showForm('函件输入 JSON',`<p>支持 letters-v2 函件输入及平台工程 JSON。此处更新当前工程；切换工程请使用右上角“工程管理 → 新建工程 → 导入 JSON”。</p><textarea id="letters-json" class="codebox" style="width:100%;min-height:400px">${esc(JSON.stringify(state.input,null,2))}</textarea><label class="field"><span>或选择输入 JSON 文件</span><input id="letters-import" type="file" accept=".json"></label>`,async()=>{const f=$('#letters-import').files[0];if(f&&f.size>2000000)throw new Error('输入 JSON 不能超过 2MB');const v=readLettersDocument(JSON.parse(f?await f.text():$('#letters-json').value),{routeId:env.routeId});if(v.project.id!==env.context.project.id||v.project.version!==env.context.project.version||v.route.id!==env.routeId)throw new Error('文件属于其他工程、版本或路径，请从“工程管理 → 新建工程 → 导入 JSON”切换后再导入');const selected=selectedAgreements().map(a=>a.id).filter(id=>v.agreements.some(a=>a.id===id));state.input=v;state.selected=selected;state.importToken=crypto.randomUUID();delete state.simulationView;delete state.listConfirmation;active=0;await syncInput()});
+ if(op==='json')return showForm('函件输入 JSON',`<p>支持 letters-v2 函件输入及平台工程 JSON。此处更新当前工程；切换工程请使用当前工程栏的“工程管理 → 新建工程 → 导入 JSON”。</p><textarea id="letters-json" class="codebox" style="width:100%;min-height:400px">${esc(JSON.stringify(state.input,null,2))}</textarea><label class="field"><span>或选择输入 JSON 文件</span><input id="letters-import" type="file" accept=".json"></label>`,async()=>{const f=$('#letters-import').files[0];if(f&&f.size>2000000)throw new Error('输入 JSON 不能超过 2MB');const v=readLettersDocument(JSON.parse(f?await f.text():$('#letters-json').value),{routeId:env.routeId});if(v.project.id!==env.context.project.id||v.project.version!==env.context.project.version||v.route.id!==env.routeId)throw new Error('文件属于其他工程、版本或路径，请从“工程管理 → 新建工程 → 导入 JSON”切换后再导入');const selected=selectedAgreements().map(a=>a.id).filter(id=>v.agreements.some(a=>a.id===id));state.input=v;state.selected=selected;state.importToken=crypto.randomUUID();delete state.simulationView;delete state.listConfirmation;active=0;await syncInput()});
  if(op==='download-input'){env.download('协议征询函输入.json',JSON.stringify(t?.simulation?t.input:state.input,null,2),'application/json');return}
  if(op.startsWith('run-'))return await run(op==='run-llm'?'llm':'template');
  if(op==='xlsx'){if(!t)throw new Error('请先生成一个任务，再导出台账');if(inputChanged(t))throw new Error('请先同步资料，再导出台账');return await downloadExport(t,'xlsx')}

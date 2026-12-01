@@ -1,5 +1,6 @@
 """Four module entry points share real account sessions and a durable project list."""
 from contextlib import ExitStack
+import json
 import os
 from pathlib import Path
 import secrets
@@ -97,7 +98,10 @@ def test_shared_session_and_project_lifecycle(tmp_path, monkeypatch):
         page.locator('[data-action=account-usage]').click()
         pw.expect(page.locator('#dialog .usage-section')).to_have_count(2)
         page.locator('#dialog [data-action=close]').first.click()
-        manage=page.locator('[data-action=manage-projects]').first
+        pw.expect(page.locator('header [data-action=manage-projects]')).to_have_count(0)
+        pw.expect(page.get_by_role('button', name='工程管理', exact=True)).to_have_count(0)
+        page.locator('[data-action=nav][data-page=letters]').first.click()
+        manage=page.get_by_role('region', name='当前工程').get_by_role('button', name='工程管理', exact=True)
         manage.click()
         assert page.evaluate('document.activeElement.tagName')=='BODY'
         page.locator('[data-action=new-project]').click()
@@ -116,10 +120,16 @@ def test_shared_session_and_project_lifecycle(tmp_path, monkeypatch):
         for kind in ('description','comparison','compliance','letters'):
             page.locator(f'[data-action=nav][data-page={kind}]').first.click()
             pw.expect(page.locator(f'main [data-module="{kind}"]')).to_be_visible()
+            pw.expect(page.locator('header [data-action=manage-projects]')).to_have_count(0)
             if kind != 'letters':
+                pw.expect(page.get_by_role('button', name='工程管理', exact=True)).to_have_count(0)
                 pw.expect(page.locator('.rd-empty')).to_be_visible()
             else:
+                pw.expect(manage).to_be_visible()
                 pw.expect(page.locator('.letter-preview')).to_be_visible()
+                pw.expect(page.get_by_role('button', name='确认清单', exact=True)).to_have_count(0)
+                pw.expect(page.get_by_role('button', name='下载输入 JSON', exact=True)).to_have_count(0)
+                pw.expect(page.get_by_text('支持一般、接地极、河道、公路', exact=False)).to_have_count(0)
         # GIS -> current project report -> directory preview -> confirmed draft matters.
         stored = page.evaluate("Object.keys(localStorage).filter(k=>k.includes('tx-letters-v2-')).map(k=>JSON.parse(localStorage[k]))")
         letter_input = next(item['input'] for item in stored if item.get('input',{}).get('project',{}).get('name')=='测试线路甲')
@@ -147,6 +157,15 @@ def test_shared_session_and_project_lifecycle(tmp_path, monkeypatch):
         imported=next(a for item in stored for a in item.get('input',{}).get('agreements',[]) if a.get('recipientEvidence',{}).get('sourceJob')==jid)
         assert imported['unit']=='' and imported['scope']=='K1.234'
         assert imported['recipientEvidence']['spatialReviewedBy']=='浏览器核验人员'
+        page.get_by_role('button', name='批量编辑', exact=True).click()
+        batch_edit = page.get_by_role('dialog', name='批量编辑协议清单')
+        with page.expect_download() as download:
+            batch_edit.get_by_role('button', name='下载输入 JSON', exact=True).click()
+        exported = json.loads(download.value.path().read_text(encoding='utf-8'))
+        assert exported['project']['id'] == project['id']
+        assert imported in exported['agreements']
+        pw.expect(batch_edit).to_be_visible()
+        page.keyboard.press('Escape')
         assert page.request.get(base+'/api/v1/letter-resources').json()==resources
         page.locator('[data-op=import-report]').click()
         page.locator('#gis-load').click()

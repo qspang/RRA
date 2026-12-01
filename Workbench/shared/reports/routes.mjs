@@ -197,7 +197,7 @@ async function refresh(){
       ids=ids.filter(id=>id!==selected);
       localStorage.setItem(slot,JSON.stringify(ids));sessionStorage.removeItem('rd-active');
       requested=null;selected=null;job=null;error='';listLoaded=true;
-      listError='此报告属于其他工程或版本，请在工程管理中切换，或刷新当前工程的任务列表。';
+      listError='此报告属于其他工程或版本。请进入协议征询函，在工程管理中切换，或刷新当前工程的任务列表。';
       history.replaceState(history.state,'',taskUrl(null,section()));
       draw();return;
     }

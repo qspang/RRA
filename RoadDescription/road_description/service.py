@@ -1,5 +1,7 @@
 """Loopback report jobs: durable status, subprocess isolation, cancellation, downloads."""
 import argparse
+import json
+from .workspace_session import account_snapshot, register_gateway
 from concurrent.futures import ThreadPoolExecutor
 import copy
 import os
@@ -96,7 +98,7 @@ class JobManager:
                 (out/scheme['id']).mkdir()
                 for name in ('request.json','response.json'):shutil.copy2(seed/scheme['id']/name,out/scheme['id']/name)
         write_json(folder/'config.json',config)
-        write_json(folder/'job.json',{'id':jid,'status':'queued','replan':replan})
+        write_json(folder/'job.json',{'id':jid,'status':'queued','replan':replan,'account':account_snapshot()})
         self.pool.submit(self.run,jid)
         return jid
 
@@ -109,6 +111,7 @@ class JobManager:
             stream=(folder/'output/workflow.log').open('w')
             try:
                 process=subprocess.Popen([sys.executable,'-m','road_description','--config',str(folder/'config.json')],
+                    env={**os.environ,"RRA_USAGE_ACCOUNT":json.dumps(state.get("account")),"RRA_USAGE_JOB":jid},
                     cwd=Path(__file__).resolve().parents[1],stdout=stream,stderr=subprocess.STDOUT,start_new_session=True)
             except Exception as exc:
                 stream.close();state.update(status='failed',error_type=type(exc).__name__);write_json(folder/'job.json',state);return
@@ -145,8 +148,9 @@ class JobManager:
         return state
 
 
-def create_app(config_path,job_root):
+def create_app(config_path,job_root, *, authenticated=True):
     app=Flask(__name__);app.config['MAX_CONTENT_LENGTH']=5*1024*1024
+    app.config['WORKSPACE_AUTH'] = authenticated
     from .startup import print_startup_notices
     print_startup_notices(read_json(config_path), config_root(config_path))
     manager=JobManager(config_path,job_root);app.extensions['reports']=manager
@@ -156,9 +160,12 @@ def create_app(config_path,job_root):
     def protect():
         if request.endpoint=='submit' and (request.content_length or 0)>16384:abort(413)
         if request.host.split(':')[0] not in ('127.0.0.1','localhost','[::1]'):abort(403)
-        if request.method=='POST' and request.headers.get('Origin'):
+        if request.method not in ('GET','HEAD','OPTIONS') and request.headers.get('Origin'):
             from urllib.parse import urlparse
-            if urlparse(request.headers['Origin']).netloc!=request.host:abort(403)
+            if urlparse(request.headers['Origin']).netloc!=request.host and request.headers['Origin']!=os.environ.get('RRA_PUBLIC_ORIGIN'):abort(403)
+        if request.endpoint=='workspace_api':request.max_content_length=15*1024*1024
+    if authenticated:
+        register_gateway(app)
     @app.errorhandler(ValueError)
     def invalid(exc):return jsonify(error=str(exc)),400
     @app.errorhandler(FileNotFoundError)
@@ -186,8 +193,16 @@ def create_app(config_path,job_root):
         if not path.is_file():abort(404)
         inline_pdf = request.args.get('view') == '1' and path.suffix.lower() == '.pdf'
         return send_file(path,as_attachment=not inline_pdf)
+    @app.get('/coordinates')
+    def coordinates():
+        return (Path(__file__).parent/'service.html').read_text()
+
     @app.get('/')
-    def index():return (Path(__file__).parent/'service.html').read_text()
+    def index():
+        if authenticated:
+            from flask import redirect
+            return redirect('/workbench/#overview')
+        return (Path(__file__).parent/'service.html').read_text()
     return app
 
 
@@ -200,9 +215,9 @@ if __name__=='__main__':
         from werkzeug.serving import make_server
         # Bind before opening the job store. A duplicate launch must not alter running jobs.
         with make_server('127.0.0.1',args.port,None,threaded=True) as server:
-            server.app = create_app(args.config,args.jobs)
+            server.app = create_app(args.config,args.jobs,authenticated=True)
             logging.getLogger('werkzeug').setLevel(logging.WARNING)
             print(f'http://127.0.0.1:{server.server_port}/workbench/#description',flush=True)
             server.serve_forever()
     else:
-        create_app(args.config,args.jobs).run(host='127.0.0.1',port=args.port,threaded=True)
+        create_app(args.config,args.jobs,authenticated=True).run(host='127.0.0.1',port=args.port,threaded=True)

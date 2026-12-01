@@ -29,7 +29,7 @@ def test_question_uses_current_revision_and_chapter_and_never_saves_answer(tmp_p
     doc.add_heading('3.3.2 南方案',2)
     doc.add_paragraph('南方案的独立数据。')
     doc.save(output/'路径方案描述_联调样章.docx')
-    client=create_app(config,tmp_path/'jobs').test_client()
+    client=create_app(config,tmp_path/'jobs',authenticated=False).test_client()
     base=f'/api/kml-jobs/{jid}/document/description/'
     data=client.get(base+'read').json
     idx=next(b['id'] for b in data['blocks'] if b['type']=='paragraph')
@@ -93,7 +93,7 @@ def test_reviewed_book_is_bound_to_job_source_and_saved_version(tmp_path,monkeyp
     root=tmp_path/'jobs'
     config=tmp_path/'cfg.json'
     config.write_text('{}')
-    app=create_app(config,root)
+    app=create_app(config,root,authenticated=False)
     client=app.test_client()
     job=uuid.uuid4().hex
     out=root/job/'output'

@@ -1,3 +1,4 @@
+import {integrationSession} from './scripts/integration-session.mjs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {spawn,execFile} from 'node:child_process';
@@ -8,10 +9,11 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {SAMPLE} from './test-fixtures.mjs';
 import {createLettersInput} from './dist/letters-core.mjs';
-import {renderLetters,handleLetters} from './dist/letters-ui.mjs';
+import {renderLetters,handleLetters} from '../Workbench/modules/letters/page.mjs';
 
 const dir=await mkdtemp(path.join(tmpdir(),'tx-letters-flow-'));
 const origin='http://127.0.0.1:4325';
+const session=integrationSession(origin);
 let child,logs='',calls=0,release,invalid=false;
 const nativeFetch=globalThis.fetch;
 const gate=new Promise(r=>release=r);
@@ -51,8 +53,8 @@ async function checklist(task,{stale=false}={}){
 }
 async function status(t){return post('/api/v1/tasks/'+t.id,{action:'status'});}
 async function until(t,check){for(let n=0;n<160;n++){t=await status(t);if(check(t))return t;await new Promise(r=>setTimeout(r,25));}throw new Error('未观察到预期任务状态：'+JSON.stringify({status:t.status,letters:t.result.letters.map(l=>({status:l.status,error:l.error}))}));}
-async function start(){child=spawn(process.execPath,['server.mjs'],{env:{...process.env,PORT:'4325',TX_DATA_DIR:dir,LLM_MODEL:'',LLM_API_KEY:'',LLM_STREAM:'false'},stdio:['ignore','pipe','pipe']});child.stdout.on('data',d=>logs+=d);child.stderr.on('data',d=>logs+=d);await new Promise((r,j)=>{child.stdout.once('data',r);child.once('error',j);child.once('exit',c=>c&&j(new Error(logs)))});}
-async function stop(){if(child){const c=child;child=null;await new Promise(r=>{c.once('exit',r);c.kill();});}}
+async function start(){child=spawn(process.execPath,['server.mjs'],{env:{...process.env,...session.env,PORT:'4325',TX_DATA_DIR:dir,LLM_MODEL:'',LLM_API_KEY:'',LLM_STREAM:'false'},stdio:['ignore','pipe','pipe']});child.stdout.on('data',d=>logs+=d);child.stderr.on('data',d=>logs+=d);await new Promise((r,j)=>{child.stdout.once('data',r);child.once('error',j);child.once('exit',c=>c&&j(new Error(logs)))});await session.login();}
+async function stop(){if(child){const c=child;child=null;if(c.exitCode!==null||c.signalCode!==null)return;await new Promise(r=>{c.once('exit',r);c.kill();});}}
 try{
  await new Promise((r,j)=>{mock.once('error',j);mock.listen(4324,'127.0.0.1',r);});await start();
  await post('/api/v1/model-config',{baseUrl:'http://127.0.0.1:4324/v1',model:'stream-test',apiKey:'synthetic-workflow',stream:true});

@@ -1,0 +1,47 @@
+<div class="pagehead" data-module="letters">
+  <div>
+    <div class="eyebrow">CORRESPONDENCE AGENT / 04</div>
+    <h1>协议征询函</h1>
+    <div class="subtitle">从平台协议清单到可复核的函件与附件包</div>
+  </div>
+</div>{{projectHeader}}
+{{syncNotice}}
+{{simulationNotice}}
+{{generationProgress}}{{connectionNotice}}
+<div class="letter-workspace">
+  <section class="panel letter-agreements-panel">
+    <div class="panel-head letter-agreements-head">
+      <b class="letter-agreements-title">协议清单 · {{agreementCount}}</b>
+    </div>
+    <div class="bodypad">{{simulationHelp}}{{inputActions}}
+      <div class="letter-agreement-search">
+        <div class="letter-search-field">
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <circle cx="8.5" cy="8.5" r="5.5"/>
+            <path d="m13 13 4 4"/>
+          </svg>
+          <input id="letter-agreement-search" type="search" aria-label="搜索协议清单" placeholder="搜索单位、区段、事项" value="{{searchQuery}}" autocomplete="off">
+          <button id="letter-agreement-search-clear" type="button" aria-label="清空协议搜索" {{clearHidden}}>清空</button>
+        </div>
+        <p id="letter-agreement-search-status" class="letter-search-status" role="status" aria-live="polite">{{searchSummary}}</p>
+      </div>
+      <div class="letter-agreements-items{{scrollableClass}}" data-list-key="{{listKey}}" role="region" aria-label="协议清单事项列表" {{listTabIndex}}>{{agreementRows}}</div>
+      <div class="actions">{{downloadInput}}</div>
+      <p class="muted">支持一般、接地极、河道、公路、压矿、民航、铁路、地震及军事协调模板。</p>
+    </div>
+  </section>
+  <section class="panel letter-preview">
+    <div class="panel-head">
+      <b>函件预览</b>
+      <div class="letter-preview-tools">{{selectionStatus}}{{draftingAction}}</div>
+    </div>
+    <div class="bodypad letter-preview-body">{{preview}}</div>
+  </section>
+  <section class="panel">
+    <div class="panel-head">
+      <b>资料检查与复核记录</b>{{checklistButton}}</div>
+    <div class="bodypad">{{reviewRecords}}
+      <p class="muted">{{attachmentNote}}</p>
+    </div>
+  </section>
+</div>

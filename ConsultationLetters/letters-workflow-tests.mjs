@@ -88,8 +88,8 @@ test('引导语同相邻事实合并，流式预览和两种成稿模式共用�
  const {l}=fixture();
  const blocks=[
   '工程概况：','{{projectOverview}}','本次征询路径情况如下。','{{routeSummary}}',
-  '前次情况如下：','{{historySummary}}','本次征询事项如下:','{{requestItems}}',
-  '专此函达，请予支持。','其他情况如下。',
+  '本次征询事项如下:','{{requestItems}}',
+  '专此函达，请予支持。',
  ];
  const expected=[
   '工程概况：'+l.tokens.projectOverview,
@@ -97,6 +97,7 @@ test('引导语同相邻事实合并，流式预览和两种成稿模式共用�
   '本次征询事项如下：'+l.tokens.requestItems,
   '专此函达，请予支持。',
  ];
+ assert.throws(()=>applyModel(l,{bodyBlocks:[...blocks,'前次情况如下：']}),/前次征询/);
  assert.deepEqual(applyModel(l,{bodyBlocks:blocks}),expected);
  assert.deepEqual(assembleTemplateBody(blocks,l.tokens),expected);
  assert.equal(previewLetterBody(l,JSON.stringify({bodyBlocks:blocks})),expected.join('\n\n'));

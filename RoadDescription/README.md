@@ -2,7 +2,7 @@
 
 读取路径规划结果和底层 GIS 地物，生成路径描述、路径方案比选及合规分析 Word/PDF。三个 Agent 独立放在 `report_agents/` 的子目录中，通过注册表装配；`road_description/` 提供规划接口、地图取证、事实提取、模型调用和文档生成能力。
 
-新同事从仓库根目录的[三人协同开发指南](../README.md#三人协同开发)开始，里面列有任务分工、分支命名、PR 流程和换机交接要求。本机工作目录、历次合并及验证结果见[提交历史与工程交接记录](changesummary.txt)。
+新同事从仓库根目录的[按板块协同开发指南](../README.md#按板块协同开发)开始，里面列有任务分工、分支命名、PR 流程和换机交接要求。本机工作目录、历次合并及验证结果见[提交历史与工程交接记录](changesummary.txt)。
 
 **当前个人负责的章节仅为 3.3.1、3.3.2。** 比选、合规插件保留为可选能力，不扩大个人交付范围。
 
@@ -33,23 +33,21 @@
 
 ## KML 工作台：从克隆到第一次出报告
 
-**已有部署**可从本机的 `/home/ubnutu/sysu/opt_vv` 同时启动报告工作台、征询函前端和征询函 API。新机器使用联合入口前，还需按[征询函部署说明](../ConsultationLetters/README.md)安装该模块依赖。
+**已有部署**可从本机的 `/home/ubnutu/sysu/opt_vv` 启动统一登录工作台及四个业务板块。新机器使用联合入口前，还需按[征询函部署说明](../ConsultationLetters/README.md)安装该模块依赖。
 
 ```bash
 bash RRA/RoadDescription/run_all.sh 11079
 ```
 
-若终端已在仓库根目录，命令为 `bash RoadDescription/run_all.sh 11079`。仅开发三个报告智能体时，从仓库根目录运行 `bash RoadDescription/run.sh 11079` 即可。
+若终端已在仓库根目录，命令为 `bash RoadDescription/run_all.sh 11079`。旧命令 `bash RoadDescription/run.sh 11079` 也会启动同一个账号服务。
 
-打开 `http://127.0.0.1:11079/workbench/#description`。同一端口的 `/` 根页面提供坐标任务表单，`/workbench/#comparison` 与 `/workbench/#compliance` 分别进入比选与合规页。
+打开 `http://127.0.0.1:11079/workbench/#description`。同一端口的 `/` 根页面进入登录与项目总览，`/workbench/#comparison` 与 `/workbench/#compliance` 分别进入比选与合规页。
 
-**新机器**先取得仓库及工作台页面。从准备存放项目的位置执行：
+**新机器**先按仓库根目录 README 安装征询函的 Node 依赖并配置初始管理员。从准备存放项目的位置执行：
 
 ```bash
 git clone https://github.com/qspang/RRA.git
 cd RRA/RoadDescription
-git clone https://github.com/PigPigchick/route-planning-agent.git frontend_integration/route-planning-agent
-git -C frontend_integration/route-planning-agent checkout 26f840f2d3a056190c75dc8b0f4dada7d206687f
 python3.11 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 cp -n configs/config.dapu-kml.example.json configs/config.dapu-kml.json
@@ -78,7 +76,7 @@ bash run.sh 11079
 
 | 目录或文件 | 内容与开发入口 |
 | --- | --- |
-| `run.sh` | 一键启动集成工作台。读取 `configs/config.dapu-kml.json`，任务根目录为 `outputs/workbench_jobs/`。 |
+| `run_all.sh`、`run.sh` | 联合启动入口为 `run_all.sh`，旧入口 `run.sh` 也会启动账号服务。读取 `configs/config.dapu-kml.json`，任务根目录为 `outputs/workbench_jobs/`。 |
 | `configs/`、`.env.example` | 三种公开配置模板，分别用于 KML 工作台、起终点规划、仅路径描述。复制为本地配置后调整路径和模型；凭据变量名见环境模板。 |
 | `road_description/` | 共享流水线。确认路线来源看 `planner.py`、`automatic_routes.py`；地物及行政里程看 `facts.py`、`administration.py`；底图和画图看 `map_snapshot.py`、`figures.py`；模型和审阅看 `model_runtime.py`、`quality_review.py`。总入口为 `pipeline.py`。 |
 | `report_agents/route_description/` | **路径描述负责人**从 `agent.py` 进入。改 3.3.1/3.3.2 的叙述与 Word 排版，还要看共享的 `road_description/narrative.py`、`document.py`。 |
@@ -86,9 +84,9 @@ bash run.sh 11079
 | `report_agents/route_compliance/` | **合规负责人**修改 `agent.py`。交叉跨越、停电、拆迁、林木、生态和协议按方案核查；场景配图与高程断面另见 `reference_scenes.py`、`profiles.py`。 |
 | `report_agents/common/` | 各插件共享的上下文、GIS 测量、专题资料、证据核查和文档组件。新增跨插件通用的测量口径优先在此维护。 |
 | `report_agents/` 顶层 | `registry.py` 注册插件，`runner.py` 调度，`assembly.py` 合册，`delivery.py` 整理交付清单；两个 `*.example.json` 演示补充调查记录和素材格式。 |
-| `road_description/workbench/` | **本仓库维护的前端**。改导入按钮、任务切换、各智能体成果页看 `routes.mjs`；改正文、图表、翻页和审校对话框看 `reader.mjs`；外观改 `style.css`；独立 Node 前端的同源转发在 `proxy.mjs`。 |
-| `frontend_integration/route-planning-agent/` | **外部工作台外壳**，按上方命令另行克隆。`dist/index.html`、`dist/app.mjs`、`dist/styles.css` 提供页面骨架、侧栏和导航；集成模式下由 Flask 提供这些静态资源。本机 `frontend_integration/runtime/` 用于开发截图与启动记录。 |
-| `road_description/service.html`、`service.py` | 端口根页面、任务队列、运行状态、取消及下载。KML 上传和工作台资源路由在 `workbench_api.py`，正文读取、模型改写、版本校验与导出在 `workbench_document.py`。 |
+| `../Workbench/modules/` | `description/`、`comparison/`、`compliance/` 分别维护三个路径页面的 HTML、JS、CSS。KML 导入、任务切换和共用阅读器在 `../Workbench/shared/reports/`。 |
+| `../Workbench/` | 当前四板块共用的登录界面、工程管理、账号与用量。业务页面由对应模块维护。 |
+| `road_description/service.html`、`service.py` | 坐标规划表单（`/coordinates`）、任务队列、运行状态、取消及下载。KML 上传和工作台资源路由在 `workbench_api.py`，正文读取、模型改写、版本校验与导出在 `workbench_document.py`。 |
 | `roaddata/` | 报告实际读取的本地工程资料，交接结构见下表和独立数据 README。 |
 | `templates/`、`assets/` | Word 模板 `route_description_v1.docx` 和页眉图像素材。改报告版式从这里和文档渲染代码入手。 |
 | `outputs/` | 最近成稿、固定发布样例、工作台任务和历史归档的入口见[目录索引](outputs/README.md)。 |
@@ -539,10 +537,10 @@ python -m road_description --config configs/config.case-reproduce.json
 ## 接口、资料与校验
 
 ```bash
-python -m road_description.service --config configs/config.local.json --port 5010
+RRA_REPORT_CONFIG=configs/config.local.json bash run_all.sh 5010
 ```
 
-启动后访问 `http://127.0.0.1:5010/`；其健康接口可用 `curl -fsS http://127.0.0.1:5010/api/health` 检查。首次网页/API提交必须请求重新规划（`replan: true`），或配置已有有效归档响应。仅5010健康正常不能证明5000或模型服务可用。
+启动后访问 `http://127.0.0.1:5010/coordinates`，登录后填写坐标。已登录的浏览器可打开 `/api/health` 检查报告服务。首次网页/API提交必须请求重新规划（`replan: true`），或配置已有有效归档响应。仅5010健康正常不能证明5000或模型服务可用。
 
 报告服务提供 `GET /api/health`、`POST /api/reports`（`start`、`end`、`replan`）、`GET /api/reports/<id>`，以及任务 `/log`、`/files/<path>` 下载和 `POST /api/reports/<id>/cancel`。服务调用外部规划接口；完整报告还需要本地 GIS 数据，只有起终点不足以凭空生成地物事实。
 
@@ -580,19 +578,13 @@ python tools/measure_report_run.py --config configs/config.local.resolved.json
 
 本地旧说明、过程记录、表格及不再被脚本引用的配置已移入忽略的 `local_archive/`，迁移哈希记录见该目录的 `整理记录.json`。运行配置和历史工具引用的配置已统一移入 `configs/` 并忽略，代码与命令已同步；旧输出保留原路径，避免破坏证据引用。不得把本地归档整体加入 Git。
 
-## 可选：分开启动前端和报告服务
+## 更改工作台端口
 
-一键启动走 11079 单端口。联调原工作台时也可从 RoadDescription 目录单独执行：
-
-```bash
-.venv/bin/python -m road_description.service --config configs/config.dapu-kml.json --jobs outputs/workbench_jobs --port 5010
-```
-
-访问 `http://127.0.0.1:5010/workbench/#description`。若需要使用外部项目自己的 Node 静态服务，在 RoadDescription 下运行 `python tools/connect_workbench.py`，然后按外部仓库的说明启动 5173 前端和 4318 原业务后端。5173 将报告请求转发给本机 5010；征询函等原业务仍走 4318。三个报告智能体的模型凭据由报告服务从本地配置读取。
+从 RoadDescription 运行 `bash run_all.sh 5010` 后，打开 `http://127.0.0.1:5010/workbench/#description`。报告和征询函使用同源登录。坐标规划表单位于 `/coordinates`。
 
 ### 报告里的线路与地物关系
 
-路径描述（3.3.1、3.3.2）、方案比选和合规分析共用 `road_description/terminology.py` 的术语规则。GIS 先判断地物类别和空间关系，Claude 按同一口径组织或审校文字。
+路径描述（3.3.1、3.3.2）、方案比选和合规分析共用 `road_description/terminology.py` 的术语规则。GIS 先判断地物类别和空间关系，配置的生成模型按同一口径组织或审校文字。
 
 | 报告用词 | 证据和写法 |
 | --- | --- |

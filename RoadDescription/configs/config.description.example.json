@@ -17,8 +17,8 @@
   "schemes": [],
   "llm": {
     "enabled": false,
-    "api_base": "",
-    "model_id": "",
+    "api_base": "https://open.bigmodel.cn/api/paas/v4",
+    "model_id": "glm-5.3-flash",
     "api_key_env": "ROAD_LLM_API_KEY",
     "credential_file": ".env",
     "timeout_s": 180,
@@ -28,8 +28,8 @@
   },
   "vlm": {
     "enabled": false,
-    "api_base": "",
-    "model_id": "",
+    "api_base": "https://open.bigmodel.cn/api/paas/v4",
+    "model_id": "glm-5.3-flash",
     "api_key_env": "ROAD_VLM_API_KEY",
     "credential_file": ".env",
     "timeout_s": 180,

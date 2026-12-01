@@ -1,19 +1,69 @@
-# 输电线路设计智能体
+# 输电线路设计智能体 RRA
 
-- [路径描述、方案比选与合规分析工作台](RoadDescription/README.md)
-- [协议征询函智能体及知识库](ConsultationLetters/README.md)
+RRA 包含一个总台和两个业务模块。四个板块的网页都在 `Workbench/modules/`，路径报告和征询函分别在自己的业务模块生成。克隆一次 RRA 即可取得完整前端。
 
-## 三人协同开发
+```text
+RRA/
+├── Workbench/                 总台
+│   ├── dist/                  登录页、侧栏、工程弹窗、用户管理和 Token 面板
+│   ├── backend/               账号、会话、权限和模型用量记录
+│   ├── shared/                共用的工程状态、报告阅读器和页面模板加载器
+│   └── modules/               四个板块的前端源码
+│       ├── description/       路径描述
+│       ├── comparison/        方案比选
+│       ├── compliance/        合规分析
+│       └── letters/           协议征询函
+├── RoadDescription/           三个路径智能体、GIS 处理、报告 API、Word/PDF 生成
+│   ├── report_agents/         按描述、比选、合规分开的智能体
+│   ├── roaddata/              本机工程地物和参考资料
+│   └── outputs/               报告任务、成稿和发布样例
+└── ConsultationLetters/       征询函 API、起草规则、知识库和文书导出
+```
 
-三位负责人各自克隆整个 RRA 仓库，在各自的分支开发。两个顶层目录共用仓库根目录的 `.git`。要向本仓库推送分支，每位同事需要有仓库写权限，并在自己的电脑上使用自己的 GitHub 账号认证。
+各模块的安装、目录和接口说明见[总台前端](Workbench/README.md)、[路径报告](RoadDescription/README.md)和[协议征询函](ConsultationLetters/README.md)。
 
-| 分工 | 主要修改位置（相对仓库根目录） |
-| --- | --- |
-| 路径描述（3.3.1、3.3.2） | 从 `RoadDescription/report_agents/route_description/agent.py` 进入。走向、地物叙述和排版主要在 `RoadDescription/road_description/` 下的 `narrative.py`、`chapter_template.py`、`document.py`。 |
-| 路径方案比选（3.3、3.3.3） | `RoadDescription/report_agents/route_comparison/`，负责比选指标、比较表和结论，复用路径描述的南北方案正文。 |
-| 路径合规（3.4.8 至 3.4.11、3.5） | `RoadDescription/report_agents/route_compliance/`，负责专题核查、证据和配图。 |
+## 统一工作台
 
-`RoadDescription/report_agents/common/` 的 GIS 量算和文档组件由三个板块共用。改到这些文件时，在 PR 中注明涉及哪些分册、采用哪个案例验证。工作台导入、跳转、阅读和审校页面在 `RoadDescription/road_description/workbench/`。协议征询函有独立的前后端，位于 `ConsultationLetters/`。
+已有依赖和工程数据的本机，从 `/home/ubnutu/sysu/opt_vv` 启动：
+
+```bash
+bash RRA/RoadDescription/run_all.sh 11079
+```
+
+打开 `http://127.0.0.1:11079/workbench/#overview`。首次登录直接进入工作台。管理员从右上角用户管理入口新建、停用或删除普通账号、重置密码。设置菜单中的「Token 使用量」按账号列出真实模型调用，普通用户可查本人，管理员可查全部账号。工程资料由登录成员共享，工程与版本在「工程管理」中切换；删除的工程从列表移除。新导入的 KML 任务关联当前工程与版本，未选工程时可查看早期未归档到工程的报告。
+
+从仓库根目录启动可用 `bash RoadDescription/run_all.sh 11079`。脚本先启动 `ConsultationLetters/server.mjs`，等账号接口就绪后再启动报告服务。浏览器通过工作台端口访问页面和业务接口。按 Ctrl+C 可结束本次启动的两个进程。
+
+### 本机配置和换机
+
+先安装 Node.js 22+，在 `ConsultationLetters` 运行 `npm ci`，再按两个模块的 README 配好 Python 和工程数据。第一次可用以下命令创建本机配置；`-n` 会保留已有文件。
+
+```bash
+cp -n ConsultationLetters/.env.example ConsultationLetters/.env.local
+cp -n RoadDescription/.env.example RoadDescription/.env
+cp -n RoadDescription/configs/config.dapu-kml.example.json RoadDescription/configs/config.dapu-kml.json
+```
+
+- 征询函读取 `ConsultationLetters/.env.local` 的 `LLM_API_KEY`、`LLM_MODEL`、`LLM_BASE_URL`。首次启动还需填写 `TX_ADMIN_USERNAME` 和 `TX_ADMIN_PASSWORD`。设置页已有的本机模型覆盖值保存在 `.local-data/model-config.json`，留空保存密钥会沿用已有值。
+- 三个报告板块读取 `RoadDescription/.env` 的 `ROAD_LLM_API_KEY` 和 `ROAD_VLM_API_KEY`。在 `configs/config.dapu-kml.json` 的 `llm`、`vlm` 中启用所需通道。当前模型为 `glm-5.3-flash`，服务地址为 `https://open.bigmodel.cn/api/paas/v4`。
+- 以上本机配置、账号数据库、工程地物和用户上传文件均由部署者保管。普通 `git pull` 更新代码与示例，本机凭据不会被空示例替换。换机时需单独交接两个本机环境文件、报告工程配置、GIS 资料、任务及附件。文件模式下停服复制完整的 `ConsultationLetters/.local-data/`，其中 `workspace.pg/` 保存账号、会话、工程目录和用量。配置外置 PostgreSQL 时另需迁移数据库；切换存储模式需先迁移历史记录。
+- 浏览器只访问工作台端口。默认账号服务仅监听本机 4328，可用 `RRA_ACCOUNT_PORT` 改内部端口。远程部署需用 HTTPS 反向代理到工作台，转发的 Host 使用本地上游地址，并设置 `RRA_PUBLIC_ORIGIN` 为用户实际访问的 HTTPS 源地址。会话 cookie 使用 Secure、HttpOnly、SameSite=Strict。
+
+## 按板块协同开发
+
+| 负责板块 | 页面目录（相对 RRA 根目录） | 生成内容与业务规则 |
+| --- | --- | --- |
+| 路径描述 · 3.3.1、3.3.2 | `Workbench/modules/description/` | `RoadDescription/report_agents/route_description/`；走向、地物叙述和排版还涉及 `RoadDescription/road_description/` 下的 `narrative.py`、`chapter_template.py` 和 `document.py`。 |
+| 方案比选 · 3.3、3.3.3 | `Workbench/modules/comparison/` | `RoadDescription/report_agents/route_comparison/` 维护指标、比较表和结论。 |
+| 路径合规 · 3.4.8 至 3.4.11、3.5 | `Workbench/modules/compliance/` | `RoadDescription/report_agents/route_compliance/` 维护专题核查、证据和配图。 |
+| 协议征询函 | `Workbench/modules/letters/` | `ConsultationLetters/dist/letter-rules.mjs` 维护行文规则，`ConsultationLetters/backend/` 负责起草和导出。 |
+
+改页面布局、交互、样式，分别编辑所属目录的 `index.html`、`page.mjs`、`style.css`。例如，调整比选页的地图位置只需改 `Workbench/modules/comparison/index.html`，保存后刷新 `/workbench/#comparison` 即可。影响多页的改动按职责归到以下位置：
+
+- **导航与账号**：导航和工程弹窗在 `Workbench/dist/app.mjs`，账号面板在 `Workbench/dist/session-ui.mjs`。权限校验和 Token 记账在 `Workbench/backend/`，由 Node 服务提供接口。
+- **工程与报告**：工程目录和同步在 `Workbench/shared/projects/`，三个报告页共用的 KML 导入、任务切换、阅读与段落审校在 `Workbench/shared/reports/`。GIS 量算和文档组件在 `RoadDescription/report_agents/common/`。
+
+各负责人克隆同一个 RRA 仓库，在自己的分支开发。三个顶层目录共用仓库根目录的 `.git`。推送分支需要仓库写权限，并使用各自的 GitHub 账号认证。
 
 ### 从克隆到合并
 
@@ -25,11 +75,11 @@ cd RRA
 git switch -c feature/route-comparison
 ```
 
-完成修改后，从仓库根目录运行以下命令。先在 `changesummary.txt` 的「工程交接」记下本次改动和验证结果，再刷新其中的 Git 历史。如果还修改了测试或共享组件，一并按实际文件名暂存。
+完成修改后，从仓库根目录运行以下命令。先在 `RoadDescription/changesummary.txt` 的「工程交接」记下本次改动和验证结果，再刷新其中的 Git 历史。如果还修改了测试或共享组件，一并按实际文件名暂存。
 
 ```bash
 python3 RoadDescription/tools/update_changesummary.py
-git add RoadDescription/report_agents/route_comparison/ RoadDescription/changesummary.txt
+git add Workbench/modules/comparison/ RoadDescription/report_agents/route_comparison/ RoadDescription/changesummary.txt
 git diff --cached --stat
 git commit -m "完善南北方案比选指标"
 git push -u origin feature/route-comparison
@@ -43,6 +93,6 @@ git push -u origin feature/route-comparison
 | --- | --- |
 | 参与代码开发 | 仓库地址、访问权限和约定的分支。已提交并推送的代码可以直接克隆。 |
 | 用同一工程生成报告 | 按清单交接 GIS 数据和参考资料，并配套提供 `RoadDescription/outputs/kml_seed/map.json`、`map.raw.json.gz` 两份地图快照。新机器按示例创建本地配置、设置自己的模型凭据，并安装 Python 环境和 LibreOffice。[工程数据清单](RoadDescription/roaddata/README.md) |
-| 联调前端或规划器 | 工作台外壳需另行克隆。用起终点重新求解时，还需可访问的 `opt_v56` 规划服务。已有南北 KML 时，可用对应的本地地图快照生成报告。[工作台部署](RoadDescription/README.md) |
+| 联调前端或规划器 | 工作台随 RRA 仓库交付。用起终点重新求解时，需在本机或接口可达的机器上启动独立的 `opt_v56` 规划服务。已有南北 KML 时，可用对应的本地地图快照生成报告。[工作台部署](RoadDescription/README.md) |
 
 如果通过移动硬盘交接，完整复制包含隐藏目录 `.git` 的 `RRA/` 可以保留提交历史和远端配置。复制前在源机用 `git status -sb` 确认未提交改动，并单独处理 `.secrets/`、`.env` 和本机配置：文件复制工具也会拷走被 Git 忽略的内容。接收人在副本中用 `git remote -v`、`git status -sb` 核对仓库，再重建本机运行环境。

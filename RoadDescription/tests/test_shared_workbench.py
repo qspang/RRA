@@ -1,0 +1,115 @@
+"""Four module entry points share real account sessions and a durable project list."""
+from contextlib import ExitStack
+import os
+from pathlib import Path
+import secrets
+import shutil
+import socket
+import subprocess
+import threading
+import time
+
+import pytest
+import requests
+from werkzeug.serving import make_server
+
+from road_description.service import create_app
+
+
+def test_shared_session_and_project_lifecycle(tmp_path, monkeypatch):
+    pw = pytest.importorskip('playwright.sync_api')
+    node, chrome = shutil.which('node'), shutil.which('google-chrome')
+    letters = Path(__file__).resolve().parents[2] / 'ConsultationLetters'
+    if not node or not chrome or not (letters/'node_modules/@electric-sql/pglite').is_dir():
+        pytest.skip('需要 Node.js 22+、Chrome 和征询函 npm 依赖')
+    if int(subprocess.check_output([node, '-p', 'process.versions.node.split(".")[0]'])) < 22:
+        pytest.skip('需要 Node.js 22+')
+
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        port = str(sock.getsockname()[1])
+    monkeypatch.setenv('RRA_ACCOUNT_PORT',port)
+    config = tmp_path/'config.json'
+    config.write_text('{}')
+    password = secrets.token_urlsafe(16)
+    env = {**os.environ,'PORT':port,'TX_DATA_DIR':str(tmp_path/'state'),'TX_DATABASE_URL':'',
+           'TX_ADMIN_USERNAME':'test-admin','TX_ADMIN_PASSWORD':password,
+           'LLM_API_KEY':'','LLM_MODEL':''}
+    with ExitStack() as scope:
+        backend = subprocess.Popen([node,'server.mjs'],cwd=letters,env=env)
+        scope.callback(lambda: backend.wait(timeout=10))
+        scope.callback(backend.terminate)
+        for _ in range(100):
+            try:
+                if requests.get(f'http://127.0.0.1:{port}/api/v1/auth/session',timeout=1).ok:
+                    break
+            except requests.ConnectionError:
+                pass
+            assert backend.poll() is None
+            time.sleep(.1)
+        web = make_server('127.0.0.1',0,create_app(config,tmp_path/'jobs'),threaded=True)
+        threading.Thread(target=web.serve_forever,daemon=True).start()
+        scope.callback(web.server_close)
+        scope.callback(web.shutdown)
+        base=f'http://127.0.0.1:{web.server_port}'
+        assert requests.get(base+'/api/kml-jobs/recent').status_code == 401
+        assert requests.get(base+'/api/v1/projects').status_code == 401
+        browser = scope.enter_context(pw.sync_playwright()).chromium.launch(executable_path=chrome)
+        scope.callback(browser.close)
+        page=browser.new_page()
+        errors=[]
+        page.on('pageerror',lambda error: errors.append(str(error)))
+        page.goto(base+'/workbench/#overview')
+        page.locator('[name=username]').fill('test-admin')
+        page.locator('[name=password]').fill(password)
+        page.locator('#signin-form button').click()
+        pw.expect(page.locator('.workspace-agent')).to_have_count(4)
+        page.locator('[data-action=account-admin]').click()
+        pw.expect(page.locator('#account-add')).to_be_visible()
+        page.locator('#dialog [data-action=close]').first.click()
+        page.locator('[data-action=settings]').click()
+        page.locator('[data-action=account-usage]').click()
+        pw.expect(page.locator('#dialog .usage-section')).to_have_count(2)
+        page.locator('#dialog [data-action=close]').first.click()
+        manage=page.locator('[data-action=manage-projects]').first
+        manage.click()
+        assert page.evaluate('document.activeElement.tagName')=='BODY'
+        page.locator('[data-action=new-project]').click()
+        page.locator('#project-form [name=name]').fill('联调工程')
+        page.locator('#project-form-submit').click()
+        pw.expect(page.locator('#dialog')).not_to_be_visible()
+        manage.click()
+        page.locator('[data-action=edit-listed-project]').click()
+        page.locator('#project-form [name=name]').fill('测试线路甲')
+        page.locator('#project-form-submit').click()
+        pw.expect(page.locator('.project-list-row')).to_contain_text('测试线路甲')
+        page.reload()
+        manage.click()
+        pw.expect(page.locator('.project-list-row')).to_contain_text('测试线路甲')
+        page.locator('[data-action=select-project]').click()
+        for kind in ('description','comparison','compliance','letters'):
+            page.locator(f'[data-action=nav][data-page={kind}]').first.click()
+            pw.expect(page.locator(f'main [data-module="{kind}"]')).to_be_visible()
+            if kind != 'letters':
+                pw.expect(page.locator('.rd-empty')).to_be_visible()
+            else:
+                pw.expect(page.locator('.letter-preview')).to_be_visible()
+        manage.click()
+        page.locator('[data-action=delete-listed-project]').click()
+        page.locator('#delete-project-submit').click()
+        pw.expect(page.locator('.project-list-empty')).to_be_visible()
+        assert errors == []
+        # Browser API requests share the HttpOnly session cookie.
+        admin = page.request
+        endpoint = base+'/api/v1/admin/users'
+        account = admin.post(endpoint,data={'username':'ordinary','password':password}).json()['user']
+        ordinary = browser.new_context().request
+        r=ordinary.post(base+'/api/v1/auth/login',data={'username':'ordinary','password':password})
+        assert r.ok and not r.json()['user']['mustChangePassword']
+        assert ordinary.get(endpoint).status==403
+        assert ordinary.get(base+'/api/kml-jobs/recent').ok
+        report=ordinary.get(base+'/api/v1/usage').json()
+        assert [row['id'] for row in report['accounts']]==[account['id']]
+        assert admin.patch(endpoint+'/'+account['id'],data={'enabled':False,'username':'ordinary'}).ok
+        assert ordinary.get(base+'/api/kml-jobs/recent').status==401
+        assert admin.delete(endpoint+'/'+account['id']).ok

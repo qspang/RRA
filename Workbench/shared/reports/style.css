@@ -1,3 +1,6 @@
+@import url('../../modules/description/style.css');
+@import url('../../modules/comparison/style.css');
+@import url('../../modules/compliance/style.css');
 .rd-report {max-width:1100px;margin:18px auto;color:#213b32}
 .rd-report header,.rd-actions {display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .rd-report header p,.rd-card small {color:#546e62}
@@ -23,8 +26,7 @@
 .rd-reader aside{grid-column:2;grid-row:1;position:sticky;top:12px;padding:16px;background:#eaf0eb;border:1px solid #d1dfd6;border-radius:9px;max-height:80vh;overflow:auto}
 .rd-reader aside h3{font-size:14px;margin:0 0 12px}
 .rd-reader .toc-entry{display:block;width:100%;white-space:normal;text-align:left;color:#395649;line-height:1.6;border:0;background:transparent;padding:9px 10px;border-radius:5px}
-.rd-reader .toc-entry[aria-current=true],.scheme-tabs [aria-pressed=true]{background:#1c5944;color:white}
-.scheme-tabs{display:flex;gap:6px;margin-bottom:12px}.scheme-tabs button{flex:1}
+.rd-reader .toc-entry[aria-current=true]{background:#1c5944;color:white}
 .rd-paper{grid-column:1;grid-row:1;min-width:0;background:white;border:1px solid #cfdcd3;border-top:4px solid #285f48;border-radius:7px;padding:clamp(18px,2.5vw,44px);box-shadow:0 4px 20px #133d2310}
 .paper-top{display:flex;justify-content:space-between;color:#597363;font-size:12px}
 .rd-paper h2{font-size:clamp(21px,2vw,31px);font-family:"Noto Serif CJK SC",serif;line-height:1.45;margin:10px 0 22px}
@@ -94,12 +96,6 @@
 .rd-book{margin:8px 0 14px}.rd-book>summary{cursor:pointer;padding:9px 4px;color:#27563c;font-weight:600}
 @media(max-width:680px){.rd-report header{flex-wrap:wrap}.rd-report header select{width:100%}.rd-delivery{padding:13px}}
 
-.rd-ask{margin:0 0 1rem;border:1px solid #b7cec5;border-radius:9px;background:#f5f9f7;padding:12px 16px}
-.rd-ask summary{cursor:pointer;color:#184d40;font-weight:650}
-.rd-ask form,.rd-ask label{display:grid;gap:6px}
-.rd-ask form{gap:10px;margin-top:12px}
-.rd-ask textarea,.rd-ask select{font:inherit;padding:9px;width:100%;min-width:0;box-sizing:border-box}
-.rd-ask button{justify-self:start}.rd-ask p:empty{display:none}.rd-answer p{white-space:pre-wrap;overflow-wrap:anywhere}
 .rd-jump,.rd-toc-link{display:block;margin:6px 0 12px;color:#215a47}
 .rd-toc-link{width:100%;text-align:left;background:#f4f8f5;border:1px solid #cbd9d0;border-radius:5px;padding:8px 12px}
 .rd-reviewed{display:flex;flex-wrap:wrap;align-items:center;gap:10px;background:#edf5ef;padding:12px;border-radius:6px;margin:10px 0}

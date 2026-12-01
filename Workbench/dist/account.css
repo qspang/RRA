@@ -1,0 +1,52 @@
+.signin-shell {
+ min-height: 100svh;
+ display: grid;
+ place-items: center;
+ padding: 24px;
+ background: linear-gradient(155deg, #e9f3ec 0%, #f7f9f7 68%);
+}
+.signin-card {
+ width: min(100%, 420px);
+ padding: clamp(24px, 6vw, 42px);
+ background: var(--card);
+ border: 1px solid #dce7df;
+ border-radius: 16px;
+ box-shadow: 0 16px 44px #23463813;
+}
+.signin-brand { color: var(--green); font-weight: 700; margin: 0 0 14px; font-size: 1.06rem; }
+.signin-card h1 { margin: 0 0 24px; font-size: clamp(25px, 5vw, 32px); line-height: 1.2; }
+.account-form { display: grid; gap: 14px; }
+.account-form label { display: grid; gap: 6px; font-weight: 600; }
+.account-form input, .account-form select, .account-list-toolbar input {
+ min-width: 0;
+ width: 100%;
+ padding: 10px 12px;
+ border: 1px solid #bfcfc4;
+ border-radius: 6px;
+ background: white;
+ color: var(--ink);
+}
+.account-form input:focus-visible, .account-form select:focus-visible, .account-list-toolbar input:focus-visible {
+ outline: 2px solid var(--green);
+ outline-offset: 1px;
+}
+.account-form input[readonly] { background: #edf3ee; }
+.account-form p { margin: 0; }
+.account-error { color: #9e2525; min-height: 1em; }
+.account-error:empty { min-height: 0; }
+.account-note { color: #506759; line-height: 1.5; }
+.account-form-actions, .account-list-toolbar { display: flex; gap: 10px; align-items: center; }
+.account-form-actions { justify-content: flex-end; }
+.account-list-toolbar { justify-content: space-between; margin-bottom: 15px; }
+.account-list-toolbar input { max-width: 330px; }
+.account-table { width: 100%; }
+.account-row-actions button + button { margin-left: 6px; }
+.account-role { color: #3d6052; max-width: 145px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#password-logout { margin-top: 12px; }
+@media (max-width: 520px) {
+ .account-list-toolbar { align-items: stretch; }
+ .account-role { display: none; }
+}
+
+.usage-section + .usage-section { margin-top: 22px; }
+.usage-section h3 { margin: 0 0 12px; }

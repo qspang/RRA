@@ -1,3 +1,4 @@
+import {reportPages} from '../../modules/registry.mjs';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(url,body){
   const r=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
@@ -9,11 +10,13 @@ window.addEventListener('popstate',()=>{
   for(const reader of document.querySelectorAll('.rd-reader'))reader.parentElement.dispatchEvent(new Event('rd-location'));
 });
 export async function reader(host,jid,agent){
-  let kind=agent==='compliance'?'upper':agent,section=0,doc,sections,seq=0;
+  const page=reportPages[agent];
+  const documents=page?.documents;
+  let kind=documents?Object.keys(documents)[0]:agent,section=0,doc,sections,seq=0;
   const key='rd-position/'+jid+'/'+agent;
   let memory={};
   try{memory=JSON.parse(sessionStorage.getItem(key))||{};}catch{}
-  const accepts=k=>agent==='compliance'?['upper','lower'].includes(k):k===agent;
+  const accepts=k=>documents?Object.hasOwn(documents,k):k===agent;
   const locationFits=()=>!new URL(location.href).searchParams.has('job')||new URL(location.href).searchParams.get('job')===jid;
   const specified=new URL(location.href).searchParams.get('doc');
   if(accepts(specified))kind=specified;else if(accepts(memory.kind))kind=memory.kind;
@@ -45,7 +48,7 @@ export async function reader(host,jid,agent){
     }
     const saved=memory[kind];
     if(saved?.source===doc.source && sections[saved.index])return saved.index;
-    return agent==='compliance'?Math.max(0,sections.findIndex(s=>s.title.startsWith('3.4.8.1'))):0;
+    return page?.firstChapter?Math.max(0,sections.findIndex(s=>s.title.startsWith(page.firstChapter))):0;
   }
   host.addEventListener('rd-location',()=>{
     if(!locationFits()||!doc)return;
@@ -129,57 +132,13 @@ export async function reader(host,jid,agent){
     }
     return html.join('');
   }
-  function questionPanel(current){
-    if(kind!=='description')return '';
-    const pictures=new Map();
-    for(const [i,b] of current.blocks.entries()){
-      if(b.type==='image')pictures.set(b.file,current.blocks[i+1]?.type==='caption'?current.blocks[i+1].text:b.file);
-      if(b.type==='table')for(const cell of b.rows.flat())for(const file of cell.images)pictures.set(file,cell.text||file);
-    }
-    const options=[...pictures].map(([file,label])=>'<option value="'+esc(file)+'">'+esc(label)+'</option>').join('');
-    return '<details class="rd-ask"><summary>问本节内容或图件</summary><form>'+
-      '<label>你的问题<textarea name="question" required maxlength="1500" rows="2" placeholder="例如：本节哪些跨越情况还需要现场核实？"></textarea></label>'+
-      (options?'<label>回答依据<select name="image"><option value="">本节文字和表格</option>'+options+'</select></label>':'')+
-      '<button class="primary" type="submit">提问</button><p role="status"></p><div class="rd-answer"></div></form></details>';
-  }
-  const questionKey=()=>key+'/question/'+kind+'/'+section;
-  function showAnswer(form,r,image){
-    const out=form.querySelector('.rd-answer');
-    form.querySelector('[role=status]').textContent=r.channel.toUpperCase()+' · '+r.model+(r.partial?' · 本节过长，本次仅使用节选':'');
-    const answer=document.createElement('p');answer.textContent=r.answer;out.replaceChildren(answer);
-    if(!r.sources.length)return;
-    const sources=document.createElement('details'),summary=document.createElement('summary');
-    summary.textContent='查看回答依据（'+r.sources.length+'）';sources.append(summary);
-    for(const item of r.sources){
-      const line=document.createElement('p');line.textContent='['+item.id+'] '+item.text;sources.append(line);
-      const id=r.paragraphs?.[item.id];
-      if(id){
-        const button=document.createElement('button');button.type='button';button.dataset.edit=id;button.textContent='审校引用段落';sources.append(button);
-      }else if(item.id==='图'&&image){
-        const link=document.createElement('a');link.href=base()+'image?name='+encodeURIComponent(image);link.target='_blank';link.rel='noopener';link.textContent='查看所引图件 ↗';sources.append(link);
-      }
-    }
-    out.append(sources);
-  }
-  async function ask(e){
-    e.preventDefault();
-    const form=e.currentTarget,button=form.querySelector('button'),msg=form.querySelector('[role=status]'),out=form.querySelector('.rd-answer');
-    const fields=new FormData(form),image=fields.get('image')||null,question=fields.get('question');
-    const slot=questionKey(),source=doc.source,version=doc.version;
-    button.disabled=true;msg.textContent=image?'正在结合所选图件回答…':'正在查阅本节正文…';out.replaceChildren();
-    try{
-      const r=await api(base()+'ask',{source,version,section,question,image});
-      showAnswer(form,r,image);
-      try{sessionStorage.setItem(slot,JSON.stringify({source,version,question,image,result:r}));}catch{}
-    }catch(err){msg.textContent=err.message;}finally{button.disabled=false;}
-  }
   function relatedLink(title){
     const number=title.match(/^3\.3\.[12](?=\s)/)?.[0];
     if(!number||!['description','assembly'].includes(kind))return '';
     const url=new URL(location.href),toBook=kind==='description';
     if(toBook&&!host.closest('.rd-report')?.querySelector('.rd-book'))return '';
     url.searchParams.set('job',jid);url.searchParams.delete('at');url.searchParams.set('chapter',number);
-    url.searchParams.set('doc',toBook?'assembly':'description');url.hash=toBook?'overview':'description';
+    url.searchParams.set('doc',toBook?'assembly':'description');url.hash=toBook&&!document.body.dataset.workspaceAccount?'overview':'description';
     return '<a class="rd-jump" href="'+esc(url.href)+'">'+(toBook?'查看合册原稿中的本节':'打开本节路径描述与审校')+' →</a>';
   }
   function reviewedBook(){
@@ -194,25 +153,16 @@ export async function reader(host,jid,agent){
   }
   function paint(){
     const current=sections[section];
-    host.innerHTML='<div class="rd-reader"><aside><h3>章节目录</h3>'+ (agent==='compliance'?'<div class="scheme-tabs">'+['upper','lower'].map((k,i)=>'<button data-kind="'+k+'" aria-pressed="'+(kind===k)+'">'+(i?'南方案':'北方案')+'</button>').join('')+'</div>':'')+
+    const questions=page?.chapterQuestions?.({api,base,doc,esc,host,key,section});
+    host.innerHTML='<div class="rd-reader"><aside><h3>章节目录</h3>'+ (documents?'<div class="scheme-tabs">'+Object.entries(documents).map(([k,label])=>'<button data-kind="'+k+'" aria-pressed="'+(kind===k)+'">' +esc(label)+'</button>').join('')+'</div>':'')+
       sections.map((s,i)=>'<button class="toc-entry" aria-current="'+(section===i)+'" data-sec="'+i+'">'+esc(s.title)+'</button>').join('')+
-      '</aside><article class="rd-paper"><div class="paper-top"><span>报告正文</span><span>'+ (doc.version?'审校版 · 第 '+doc.version+' 版':'生成稿')+'</span>'+ (doc.version?'<a href="'+base()+'docx">审校 Word ↓</a><a href="'+base()+'pdf">审校 PDF ↓</a>':'')+ (kind!=='assembly'&&current.blocks.some(b=>b.type==='paragraph')?'<button class="edit-open" data-start>智能审校</button>':'')+'</div><h2>'+esc(current.title)+'</h2>'+relatedLink(current.title)+reviewedBook()+questionPanel(current)+layout(current.blocks)+
+      '</aside><article class="rd-paper"><div class="paper-top"><span>报告正文</span><span>'+ (doc.version?'审校版 · 第 '+doc.version+' 版':'生成稿')+'</span>'+ (doc.version?'<a href="'+base()+'docx">审校 Word ↓</a><a href="'+base()+'pdf">审校 PDF ↓</a>':'')+ (kind!=='assembly'&&current.blocks.some(b=>b.type==='paragraph')?'<button class="edit-open" data-start>智能审校</button>':'')+'</div><h2>'+esc(current.title)+'</h2>'+relatedLink(current.title)+reviewedBook()+(questions?.panel(current)||'')+layout(current.blocks)+
       '<nav class="chapter-nav" aria-label="章节翻页">'+
       (section>0?'<button class="prev-section" data-sec="'+(section-1)+'"><small>← 上一节</small><b>'+esc(sections[section-1].title)+'</b></button>':'')+
       (section+1<sections.length?'<button class="next-section" data-sec="'+(section+1)+'"><small>下一节 →</small><b>'+esc(sections[section+1].title)+'</b></button>':'')+'</nav>'+
 
       (doc.version?'<div class="rd-actions"><a href="'+base()+'docx">下载审校 Word</a><a href="'+base()+'pdf">下载审校 PDF</a></div>':'')+'</article></div>';
-    const form=host.querySelector('.rd-ask form');
-    if(form){
-      form.onsubmit=ask;
-      let last;
-      try{last=JSON.parse(sessionStorage.getItem(questionKey()));}catch{}
-      if(last?.source===doc.source&&last.version===doc.version){
-        form.elements.question.value=last.question;
-        if(form.elements.image)form.elements.image.value=last.image||'';
-        showAnswer(form,last.result,last.image);
-      }
-    }
+    questions?.bind();
   }
   async function load(){
     const ticket=++seq;host.textContent='正在读取章节和图件…';

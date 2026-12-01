@@ -88,7 +88,7 @@ def interactive_call(manager, folder, kind, channel, purpose, messages, validate
                 or not credential(cfg)):
             audit['status'] = 'unconfigured'
             return jsonify(error=f'{channel.upper()} 尚未配置完整，请检查启用开关、模型名称、API 地址和密钥。'),503
-        result, usage = model_call(dict(cfg,_purpose=purpose),messages)
+        result, usage = model_call(dict(cfg,_purpose=purpose,_job_id=folder.name),messages)
         audit['usage'] = {key:usage[key] for key in ('prompt_tokens','completion_tokens','total_tokens') if key in usage}
         payload = validate(result)
         audit['status'] = 'completed'

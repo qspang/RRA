@@ -1,6 +1,6 @@
 import {planLetters,renderLetterText,refreshSummary,letterReadyStatus,agreementSelectionSignature} from '../dist/letters-core.mjs';
 import {validateRecipientReferences} from './letter-resources.mjs';
-import {chatJSON,letterMessages,applyModel,previewLetterBody} from './model.mjs';
+import {chatJSON,letterMessages,applyModel,previewLetterBody,LETTER_PROMPT_VERSION} from './model.mjs';
 export function createLettersTask(context,b,assets){
  const input=b.options?.lettersInput;if(!input)throw new Error('协议征询函请从专用页面提交输入资料');
  if(input.project.id!==context.project.id||input.project.version!==context.project.version||!context.routes.some(r=>r.id===input.route.id)||b.routeIds?.[0]!==input.route.id)throw new Error('函件输入与工程、路径快照不一致');
@@ -37,7 +37,7 @@ export async function generateLetters(task,config,save,{keepRunning=false,retrie
    }
    letter.bodyBlocks=bodyBlocks;letter.bodyTemplate=result.output.bodyBlocks;
    letter.status=letterReadyStatus(letter);letter.needsRewrite=false;
-   letter.generation={mode:'llm',model:result.model,usage:result.usage,durationMs:attempts.reduce((n,a)=>n+a.durationMs,0),stream:result.stream,thinkingMode:result.thinkingMode,promptVersion:'letters-paragraphs-v4',attempts,at:new Date().toISOString()};delete letter.generationAttempts;letter.text=renderLetterText(letter);
+   letter.generation={mode:'llm',model:result.model,usage:result.usage,durationMs:attempts.reduce((n,a)=>n+a.durationMs,0),stream:result.stream,thinkingMode:result.thinkingMode,promptVersion:LETTER_PROMPT_VERSION,attempts,at:new Date().toISOString()};delete letter.generationAttempts;letter.text=renderLetterText(letter);
    letter.live.phase='complete';delete letter.previewText;
   }
   catch(e){letter.status='failed';letter.error=e.message;letter.bodyBlocks=[];if(!letter.previewText)delete letter.previewText;letter.text='生成或检查失败：'+e.message;letter.live.phase='failed';}

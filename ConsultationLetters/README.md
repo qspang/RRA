@@ -1,6 +1,6 @@
 # 协议征询函智能体
 
-第四个智能体独立运行，负责工程及协议清单导入、征询事项和附件管理、知识库检索、模型起草、人工复核、Word／Excel／ZIP 导出以及发函与回复登记。支持九类函件，涵盖一般路径、接地极、河道航道、公路、压矿、民航、铁路、地震和军事协调。首次征询只使用本次路径，检索排序前排除多方案和优化调整类参考，并对起草、编辑和导出内容执行措辞校验。
+协议征询函是总台的第四个业务板块，负责工程及协议清单导入、征询事项和附件管理、知识库检索、模型起草、人工复核、Word／Excel／ZIP 导出以及发函与回复登记。支持九类函件，涵盖一般路径、接地极、河道航道、公路、压矿、民航、铁路、地震和军事协调。首次征询只使用本次路径，检索排序前排除多方案和优化调整类参考，并对起草、编辑和导出内容执行措辞校验。
 
 本模块与路径报告共用[提交历史与开发交接记录](../RoadDescription/changesummary.txt)。
 
@@ -13,18 +13,17 @@ cd ConsultationLetters
 npm ci
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-cp .env.example .env.local
+cp -n .env.example .env.local
 npm run check:setup
 ```
 
-配置完成后，在两个终端分别运行：
+填写 `.env.local` 的 `TX_ADMIN_USERNAME`、`TX_ADMIN_PASSWORD` 和模型参数。第一次启动创建管理员，以后使用已保存的账号。首次在新机器上运行总台，还需按[路径报告安装说明](../RoadDescription/README.md)创建报告端的 Python 环境。回到 RRA 根目录启动：
 
 ```sh
-npm run dev:backend
-npm run dev:frontend
+bash RoadDescription/run_all.sh 11079
 ```
 
-打开 [协议征询函工作台](http://127.0.0.1:5174/#letters)。本机后端使用 4328 端口。模板起草可用于本机功能检查。模型起草需在设置中填写 OpenAI 兼容的模型地址、名称和密钥，也可在本机 `.env.local` 配置。前端和后端默认仅监听回环地址。
+打开 `http://127.0.0.1:11079/workbench/#letters`。工作台登录后直接显示征询函。Node 在回环地址提供业务、账号和用量接口，浏览器经由工作台同源访问。按账号查看 Token 的入口在右上角设置菜单中。受众措辞、标题和对外用语校验在 `dist/letter-rules.mjs` 和 `dist/letters-core.mjs`；专项表格在 Word 中的放置顺序由 `backend/word_layout.py` 决定。
 
 ## PostgreSQL 与知识库
 
@@ -42,7 +41,7 @@ docker compose --env-file database.env up -d --wait
 
 ## 在 RRA 工作台打开
 
-按 [RRA 工作台部署说明](../RoadDescription/README.md) 安装三个报告智能体使用的工作台前端。启动第四个智能体的两个服务后，在启动 RRA 工作台的终端设置 `RRA_ENABLE_CONSULTATION=1`，例如从 `RoadDescription` 运行 `RRA_ENABLE_CONSULTATION=1 bash run.sh`。点击左侧「协议征询函」，进入独立的征询函页面。页面顶部可返回之前的报告页。此入口适用于本机工作台。环境变量默认关闭。
+四个板块的页面与工程切换由仓库根目录的 `Workbench/` 统一装配。维护函件页面从 `../Workbench/modules/letters/index.html`、`page.mjs` 和 `style.css` 开始，目录分工见[总台开发说明](../Workbench/README.md)。账号、数据交接与代理配置见[仓库使用说明](../README.md#统一工作台)。
 
 ## 测试及接口
 

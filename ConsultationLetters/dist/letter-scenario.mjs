@@ -39,11 +39,14 @@ export function singleRouteWording(value){
   .replace(directionLabel,'本次征询路径');
 }
 
-export function letterAlternativeWording(letter,body=letter.bodyBlocks){
- if(letter.round==='revised'&&letter.allowAlternatives===true)return '';
+export function publicationFields(letter,body=letter.bodyBlocks){
  const {issuer={},attachments=[],tables=[]}=letter;
- const fields=[letter.title,letter.unit,(body||[]).join('\n'),...attachments.map(a=>a.name),
+ return [letter.title,letter.unit,(body||[]).join('\n'),...attachments.map(a=>a.name),
   ...tables.flatMap(t=>[t.title,...t.headers,...t.rows.flat()]),
   issuer.issuer,issuer.documentNumber,issuer.contactName,issuer.replyAddress];
- return fields.map(findAlternativeWording).find(Boolean)||'';
+}
+
+export function letterAlternativeWording(letter,body){
+ if(letter.round==='revised'&&letter.allowAlternatives===true)return '';
+ return publicationFields(letter,body).map(findAlternativeWording).find(Boolean)||'';
 }

@@ -8,7 +8,7 @@ import shutil
 import uuid
 from xml.etree.ElementTree import ParseError
 
-from flask import abort, jsonify, request, send_from_directory
+from flask import abort, jsonify, redirect, request, send_from_directory
 from shapely.geometry import LineString, Polygon
 
 from .facts import canonical_path, pair_schemes
@@ -19,7 +19,14 @@ from .report_files import GROUPS
 from .reviewed_book import task_reviewed_book
 
 
+from .workspace_session import account_snapshot
+
+
 def submit_pair(manager):
+    project_id = request.form.get('projectId','').strip()
+    project_version = request.form.get('projectVersion','').strip()
+    if bool(project_id)!=bool(project_version) or max(len(project_id),len(project_version))>200:
+        raise ValueError('工程编号与版本须同时提供，长度上限为 200 个字符')
     config = copy.deepcopy(manager.base)
     seed = Path(config['output_dir'])
     snapshot = read_json(seed/'map.json')
@@ -80,7 +87,7 @@ def submit_pair(manager):
         if (seed/'tiles').is_dir():
             shutil.copytree(seed/'tiles',out/'tiles')
         write_json(folder/'config.json',config)
-        write_json(folder/'job.json',dict(id=jid,status='queued',source='kml',created_at=datetime.now().astimezone().isoformat(timespec='seconds'), title=config['project_title'],
+        write_json(folder/'job.json',dict(id=jid,status='queued',account=account_snapshot(),project_id=project_id,project_version=project_version,source='kml',created_at=datetime.now().astimezone().isoformat(timespec='seconds'), title=config['project_title'],
             routes=[dict(id=r['id'],km=LineString(r['path']).length/1000) for r in routes]))
         manager.pool.submit(manager.run,jid)
     except Exception:
@@ -111,7 +118,7 @@ def result_preview(path, modified_ns, kind):
 def register(app, manager):
     from .workbench_document import register_documents
     register_documents(app,manager,GROUPS)
-    assets = Path(__file__).parent/'workbench'
+    workbench = Path(__file__).resolve().parents[2]/'Workbench'
     dist = Path(__file__).resolve().parents[1]/'frontend_integration/route-planning-agent/dist'
 
     consultation_enabled = os.environ.get('RRA_ENABLE_CONSULTATION') == '1'
@@ -119,6 +126,8 @@ def register(app, manager):
 
     @app.get('/workbench/')
     def workspace():
+        if app.config['WORKSPACE_AUTH']:
+            return send_from_directory(workbench/'dist','index.html')
         if not (dist/'index.html').is_file():
             return '未安装 route-planning-agent 前端，请参阅 README。',503
         html = (dist/'index.html').read_text()
@@ -136,11 +145,32 @@ def register(app, manager):
 
     @app.get('/workbench/<path:name>')
     def original_asset(name):
+        folder, _, asset = name.partition('/')
+        if folder in {'dist','modules','shared'} and asset:
+            return send_from_directory(workbench/folder,asset)
+        if app.config['WORKSPACE_AUTH']:
+            # Older bookmarks can still download the public engineering input workbook.
+            if folder=='assets':
+                return send_from_directory(workbench/'modules/letters/assets',asset)
+            if '/' not in name and (workbench/'dist'/name).is_file():
+                return redirect('/workbench/dist/'+name)
+            abort(404)
         return send_from_directory(dist,name)
+
+    @app.get('/ConsultationLetters/dist/<name>')
+    def letter_contract(name):
+        # Browser and Node import the same project/letter data definitions.
+        contracts = {'engine','letter-input-document','json-values','letter-search','letter-materials',
+                     'letter-table','letter-rules','letters-core','letter-scenario'}
+        if name not in {module+'.mjs' for module in contracts}:
+            abort(404)
+        return send_from_directory(consultation_assets,name)
 
     @app.get('/report-ui/<name>')
     def report_asset(name):
-        return send_from_directory(assets,name)
+        if name not in {'reader.mjs','routes.mjs','style.css'}:
+            abort(404)
+        return redirect('/workbench/shared/reports/'+name)
 
     @app.get('/api/kml-jobs/recent')
     def recent():
@@ -148,6 +178,9 @@ def register(app, manager):
         for path in manager.root.glob('*/job.json'):
             job = read_json(path)
             if job.get('source') != 'kml':
+                continue
+            if 'projectId' in request.args and (job.get('project_id',''),job.get('project_version','')) != (
+                    request.args['projectId'],request.args.get('projectVersion','')):
                 continue
             created = job.get('created_at')
             if not created:

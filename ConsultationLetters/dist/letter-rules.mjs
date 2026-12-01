@@ -42,15 +42,72 @@ export function normalizeAttachmentName(value){
  for(let i=0;i<3;i++){const next=text.replace(/^(?:附件\s*)?(?:\d{1,2}|[一二三四五六七八九十]+)\s*[.．、:：）)]\s*/,'');if(next===text||!next.trim())break;text=next.trim();}
  return text;
 }
-export function requestParagraph(value){
+const recipientStyles = [
+ [/人民政府$/, 'government', '贵府', '属地协调与组织研究'],
+ [/林场$/, 'forest', '贵场', '林场与林地管理'],
+ [/公司$/, 'operator', '贵公司', '运营管理与工程衔接'],
+ [/中心$/, 'center', '贵中心', '管理范围与专业协调'],
+ [/林业.*局$/, 'forestry', '贵局', '林地与林业管理'],
+ [/生态环境.*局$/, 'environment', '贵局', '生态保护与环境管理'],
+ [/自然资源.*局$/, 'resources', '贵局', '规划用地与自然资源'],
+ [/局$/, 'department', '贵局', '部门职责范围内的核查与意见'],
+];
+const topicStyles = {
+ water: ['河道或航道跨越', '工程及跨越位置和档位在前，图表紧接其后；再写本轮已经列明的河道或通航管理事项。'],
+ highway: ['公路跨越', '用路径和跨越位置引出技术参数表，表后征询跨越意见；只在已列明时提及后续手续。'],
+ mineral: ['矿产资源核查', '说明核查区段、范围及坐标资料；主管部门用申请核查的口吻，矿权单位用商请核对和协调的口吻。'],
+ aviation: ['民航协调', '写明线位、塔位与相关设施的关系，以及本次提请核对的高程或净空事项。'],
+ grounding: ['接地极址与配套线路', '区分极址与配套线路，征询两者实际涉及的事项。'],
+ railway: ['铁路设施协调', '按已给事实说明临近、平行或跨越等关系，再提请核对所列协调事项。'],
+ seismic: ['地震监测设施协调', '围绕本次线路与监测设施的协调事项请对方研究。'],
+ military: ['军事设施协调', '仅就已提供的线路协调事项请对方研究。'],
+};
+
+export function letterProseStyle({type,unit=''}) {
+ const [, recipient, address, focus] = recipientStyles.find(([pattern]) => pattern.test(unit.trim()))
+  ?? [null, 'other', '贵单位', '本轮具体征询事项'];
+ const [topic, guidance] = topicStyles[type] ?? ['线路路径', recipient === 'government'
+  ? '交代属地线路段和征询范围，请对方组织研究已明确的事项。'
+  : '聚焦本单位对应区段和职责。林业、生态环境、自然资源等部门分别写各自的核查事项。'];
+ return {recipient, address, focus, topic, guidance};
+}
+
+export const letterReplyRequested = /函复|(?:请|望|并|后|书面|尽快|及时)(?:回函|回复|答复|反馈)/;
+export const internalLetterNote = /模拟(?:测试事项|复核|演示|件)|仅供(?:测试|复核|演示)|流程复测|内部(?:审校|复核|复审|核查)(?:稿|意见|备注)?|待人工复核|草稿待复核/;
+const leadingRequest = /^(?!(?:核查|协调|研究)(?:范围|结果|意见|内容|安排)(?:[：:]|为|是|如下))(?:核[查对实]|复核|审查|确认|明确|协调|组织|提供|研判|研究|说明|提出|告知|反馈|书面回复)/;
+
+export function requestParagraph(value, agreement={}){
  const text=String(value??'').trim();if(!text)return '';
- // Complete source sentences remain intact; noun lists get one program-owned frame.
- if(/[。！？!?]/.test(text)||/^(?:现|请|恳请|望|为|本次)/.test(text))return text;
- return '现就以下事项征询贵单位意见：'+text.replace(/[；;，,]+$/,'')+'。请研究后函复。';
+ const {address, recipient, topic} = letterProseStyle(agreement);
+ let paragraph = text;
+ if (leadingRequest.test(text)) paragraph = '请'+address+text;
+ else if (!/[。！？!?]/.test(text) && !/^(?:现|请|恳请|敬请|烦请|望|为|本次|兹|拟)/.test(text)) {
+  const lead = agreement.type === 'mineral'
+   ? (recipient === 'operator' ? '现商请'+address+'核对以下事项' : '现申请'+address+'核查以下事项')
+   : recipient === 'government' ? '请'+address+'组织研究以下事项'
+   : agreement.type === 'general' ? '现就以下事项征询'+address+'意见' : '现就'+topic+'事项征询'+address+'意见';
+  paragraph = lead+'：'+text.replace(/[；;，,]+$/,'');
+ }
+ // Preserve authored requests and use a single reply sentence when the input has none.
+ if (letterReplyRequested.test(paragraph)) return paragraph;
+ paragraph = /[。！？!?]$/.test(paragraph) ? paragraph : paragraph.replace(/[；;，,]+$/,'')+'。';
+ const reply = agreement.type==='mineral' ? '请将核查意见书面函复。'
+  : recipient==='government' ? '请将研究意见书面函复。' : '请研究后书面函复。';
+ return paragraph+reply;
+}
+export function buildConsultationTitle(projectName,subject,action='征询'){
+ const name=String(projectName??'').trim();
+ subject=String(subject??'').trim();
+ if(name && subject.startsWith(name))subject=subject.slice(name.length).trimStart();
+ // Keep the full project name and move the action after the subject when it starts with the same wording.
+ return /^(?:再次|重新)?征询/.test(name)
+  ? '关于'+name+subject+'的'+action+'意见函'
+  : '关于'+action+name+subject+'意见的函';
 }
 export function buildLetterTitle(a,projectName){
  const action=a.round==='repeat'?'再次征询':a.round==='revised'?'重新征询':'征询';
- if(a.subject?.trim())return '关于'+action+projectName+a.subject.trim()+'意见的函';
+ const explicitSubject=a.subject?.trim();
+ if(explicitSubject)return buildConsultationTitle(projectName,explicitSubject,action);
  if(a.type==='mineral')return '关于'+(a.round==='repeat'?'再次申请核查':a.round==='revised'?'重新申请核查':'申请核查')+projectName+'线路有无压覆矿产资源的函';
  let subject='路径方案';
  if(a.type==='grounding')subject='接地极址及接地极线路方案';
@@ -58,7 +115,7 @@ export function buildLetterTitle(a,projectName){
  if(a.type==='seismic')subject='线路路径与地震监测设施协调事项';
  if(a.type==='military')subject='线路路径与军事设施协调事项';
  if(CROSSING_FIELDS[a.type]){const names=[...new Set(crossingRows(a).map(r=>r.facilityName).filter(Boolean))];subject='跨越'+(names.length>2?(a.type==='water'?'河道及航道':'公路'):names.join('、')||(a.type==='water'?'河道':'公路'))+'路径方案';}
- return '关于'+action+projectName+subject+'意见的函';
+ return buildConsultationTitle(projectName,subject,action);
 }
 
 const factParagraph = /^\{\{(projectOverview|routeSummary|requestItems|specialFacts|historySummary)\}\}$/;

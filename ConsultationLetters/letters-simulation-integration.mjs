@@ -1,3 +1,4 @@
+import {integrationSession} from './scripts/integration-session.mjs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {spawn} from 'node:child_process';
@@ -7,6 +8,7 @@ import path from 'node:path';
 import {SAMPLE} from './test-fixtures.mjs';
 import {createLettersInput,LETTER_TEMPLATES} from './dist/letters-core.mjs';
 const dir=await mkdtemp(path.join(tmpdir(),'tx-simulation-')),origin='http://127.0.0.1:4327';
+const session=integrationSession(origin);
 let child,logs='',calls=0,invalid=false,exportFailure=false;
 const mock=http.createServer(async(req,res)=>{
  try{let raw='';for await(const c of req)raw+=c;const b=JSON.parse(raw),p=JSON.parse(b.messages[1].content);calls++;
@@ -22,8 +24,8 @@ const mock=http.createServer(async(req,res)=>{
 });
 async function post(p,b,code=200){const r=await fetch(origin+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}),v=await r.json();assert.equal(r.status,code,JSON.stringify(v));return v;}
 async function wait(t){const stages=new Set();for(let n=0;n<500;n++){t=await post('/api/v1/tasks/'+t.id,{action:'status'});stages.add(t.simulation.stage);if(t.status!=='running')return {task:t,stages};await new Promise(r=>setTimeout(r,20));}throw new Error('模拟超时');}
-async function start(){child=spawn(process.execPath,['server.mjs'],{env:{...process.env,PORT:'4327',TX_DATA_DIR:dir,...(exportFailure?{TX_PYTHON:'/not-present/simulation-python'}:{})},stdio:['ignore','pipe','pipe']});child.stdout.on('data',d=>logs+=d);child.stderr.on('data',d=>logs+=d);await new Promise((r,j)=>{child.stdout.once('data',r);child.once('error',j);child.once('exit',c=>j(new Error(logs)))});}
-async function stop(){if(child){const c=child;child=null;await new Promise(r=>{c.once('exit',r);c.kill()});}}
+async function start(){child=spawn(process.execPath,['server.mjs'],{env:{...process.env,...session.env,PORT:'4327',TX_DATA_DIR:dir,...(exportFailure?{TX_PYTHON:'/not-present/simulation-python'}:{})},stdio:['ignore','pipe','pipe']});child.stdout.on('data',d=>logs+=d);child.stderr.on('data',d=>logs+=d);await new Promise((r,j)=>{child.stdout.once('data',r);child.once('error',j);child.once('exit',c=>j(new Error(logs)))});await session.login();}
+async function stop(){if(child){const c=child;child=null;if(c.exitCode!==null||c.signalCode!==null)return;await new Promise(r=>{c.once('exit',r);c.kill()});}}
 try{
  await new Promise((r,j)=>{mock.once('error',j);mock.listen(4326,'127.0.0.1',r)});await start();
  await post('/api/v1/model-config',{baseUrl:'http://127.0.0.1:4326/v1',model:'simulation-mock',apiKey:'synthetic-simulation-key',stream:true});

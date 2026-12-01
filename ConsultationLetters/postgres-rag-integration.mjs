@@ -1,3 +1,4 @@
+import {integrationSession} from './scripts/integration-session.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -16,13 +17,14 @@ await loadLocalEnv(process.cwd());if(!process.env.TX_DATABASE_URL)throw new Erro
 const name='tx_rag_qa_'+process.pid,dbUrl=new URL(process.env.TX_DATABASE_URL),adminUrl=new URL(dbUrl);adminUrl.pathname='/postgres';dbUrl.pathname='/'+name;
 const admin=new pg.Client({connectionString:adminUrl.toString()});await admin.connect();await admin.query('CREATE DATABASE "'+name+'"');
 const dir=await fs.mkdtemp(path.join(os.tmpdir(),'tx-pg-rag-')),origin='http://127.0.0.1:4340';let child,logs='',embeddings=0,generations=0,badVector=false;
+const session=integrationSession(origin);
 const dedicatedRequests=[];
 const mock=http.createServer(async(req,res)=>{try{let raw='';for await(const c of req)raw+=c;const b=JSON.parse(raw);res.writeHead(200,{'Content-Type':'application/json'});
  if(['/v1/embeddings','/internal/v1/embeddings'].includes(req.url)){const internal=req.url.startsWith('/internal/');if(internal)dedicatedRequests.push({authorization:req.headers.authorization,model:b.model,dimensions:b.dimensions});else embeddings++;const input=Array.isArray(b.input)?b.input:[b.input];const data=input.map((text,index)=>{const embedding=Array.from({length:internal&&badVector?768:b.dimensions||1024},()=>0);embedding[0]=1;embedding[/公路|高速/.test(text)?1:/河道|航道/.test(text)?2:3]=1;return {object:'embedding',index,embedding};});res.end(JSON.stringify({object:'list',model:b.model,data,usage:{prompt_tokens:10,total_tokens:10}}));}
  else{generations++;const metadata=JSON.parse(b.messages[1].content);assert.ok(metadata.retrievedReferences?.length);res.end(JSON.stringify({model:b.model,choices:[{finish_reason:'stop',message:{content:JSON.stringify({bodyBlocks:['{{projectOverview}}','{{routeSummary}}','{{requestItems}}','请研究后函复有关意见。']})}}],usage:{total_tokens:20}}));}
  }catch(e){res.statusCode=500;res.end(JSON.stringify({error:{message:e.message}}));}});
-async function start(embeddingEnv={}){child=spawn(process.execPath,['server.mjs'],{env:{...process.env,PORT:'4340',TX_DATA_DIR:dir,TX_DATABASE_URL:dbUrl.toString(),TX_USE_DATABASE:'true',LLM_MODEL:'',LLM_API_KEY:'',EMBEDDING_BASE_URL:'',EMBEDDING_MODEL:'',EMBEDDING_API_KEY:'',...embeddingEnv},stdio:['ignore','pipe','pipe']});child.stdout.on('data',d=>logs+=d);child.stderr.on('data',d=>logs+=d);await new Promise((r,j)=>{child.stdout.once('data',r);child.once('error',j);child.once('exit',c=>c&&j(new Error(logs)))});}
-async function stop(){if(child){const p=child;child=null;await new Promise(r=>{p.once('exit',r);p.kill()});}}
+async function start(embeddingEnv={}){child=spawn(process.execPath,['server.mjs'],{env:{...process.env,...session.env,PORT:'4340',TX_DATA_DIR:dir,TX_DATABASE_URL:dbUrl.toString(),TX_USE_DATABASE:'true',LLM_MODEL:'',LLM_API_KEY:'',EMBEDDING_BASE_URL:'',EMBEDDING_MODEL:'',EMBEDDING_API_KEY:'',...embeddingEnv},stdio:['ignore','pipe','pipe']});child.stdout.on('data',d=>logs+=d);child.stderr.on('data',d=>logs+=d);await new Promise((r,j)=>{child.stdout.once('data',r);child.once('error',j);child.once('exit',c=>c&&j(new Error(logs)))});await session.login();}
+async function stop(){if(child){const p=child;child=null;if(p.exitCode!==null||p.signalCode!==null)return;await new Promise(r=>{p.once('exit',r);p.kill()});}}
 async function api(p,body,expected=200){const response=await fetch(origin+p,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});const value=await response.json();assert.equal(response.status,expected,JSON.stringify(value));return value;}
 let database;
 try{

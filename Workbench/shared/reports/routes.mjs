@@ -1,14 +1,23 @@
 import {reader} from './reader.mjs';
-const groups = {description:'路径描述',comparison:'方案比选',compliance:'合规分析',assembly:'综合报告'};
-const chapters = {description:'3.3.1 北方案 · 3.3.2 南方案',comparison:'3.3 路径方案比选',compliance:'3.4.8–3.4.11 · 3.5',assembly:'三个智能体合册'};
+import {reportPages} from '../../modules/registry.mjs';
+const groups = {...Object.fromEntries(Object.entries(reportPages).map(([id,page])=>[id,page.title])), assembly:'综合报告'};
+const chapters = {...Object.fromEntries(Object.entries(reportPages).map(([id,page])=>[id,page.chapters])), assembly:'三个智能体合册'};
 const stages = {queued:'排队中',running:'生成中',loading:'读取地图',extracting_facts:'核查地物与区划',generating_figures:'绘制路径图',writing:'撰写路径描述',rendering:'排版',running_agents:'生成章节',quality_review:'审阅成稿',reviewing_reports:'审阅成稿',completed:'生成完成',review_required:'待复核',failed:'生成失败',interrupted:'服务中断',cancelled:'已取消',cancelling:'取消中'};
+const shared = !!document.body.dataset.workspaceAccount;
+let project = JSON.parse(document.body.dataset.workspaceProject || '{}');
+let generation = 0;
+function scoped(storage) {
+  const prefix = () => shared ? JSON.stringify([document.body.dataset.workspaceAccount,project.id,project.version])+':' : '';
+  return {getItem:k=>storage.getItem(prefix()+k),setItem:(k,v)=>storage.setItem(prefix()+k,v),removeItem:k=>storage.removeItem(prefix()+k)};
+}
+const localStorage=scoped(window.localStorage), sessionStorage=scoped(window.sessionStorage);
 const slot = 'road-description.kml.jobs.v1';
 let ids;
 let jobs = new Map(), listLoaded=false, listError='';
 const validJob=id=>typeof id==='string'&&/^[a-f0-9]{32}$/.test(id);
 try {const cache=JSON.parse(localStorage.getItem(slot));ids=Array.isArray(cache)?cache.filter(validJob):[];}catch{ids=[];}
 const params=new URL(location.href).searchParams;
-const requested=validJob(params.get('job'))?params.get('job'):null;
+let requested=validJob(params.get('job'))?params.get('job'):null;
 const lastTask=sessionStorage.getItem('rd-active');
 let selected=requested||(validJob(lastTask)?lastTask:ids[0]), job, error='', timer, seq=0;
 const escape = t => String(t??'').replace(/[&<>"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[k]));
@@ -80,7 +89,7 @@ function deliveryPanel() {
 function draw(){
   const main=document.querySelector('#app main');
   const top=document.querySelector('.top-tools');
-  if(!main || !top || !(Object.hasOwn(groups,section()) || section()==='overview'))return;
+  if(!main || !top || !(Object.hasOwn(groups,section()) || (section()==='overview' && !shared)))return;
   if(!top.querySelector('.rd-import')){
     const b=document.createElement('button');b.className='primary rd-import';b.textContent='导入南北方案';b.onclick=form;top.prepend(b);
   }
@@ -89,10 +98,15 @@ function draw(){
       const message=listError||'暂无报告任务，导入同一工程的南北方案 KML 后即可生成。';
       if(main.dataset.rdEmpty!==message||!main.querySelector('.rd-empty')){
         main.dataset.rdEmpty=message;
-        main.innerHTML='<section class="rd-report rd-empty"><h1>路径报告工作台</h1><p>'+escape(message)+'</p><div class="rd-actions"><button data-new>导入南北方案</button><button data-list>刷新任务列表</button><button data-original>打开原工作空间</button></div></section>';
-        main.querySelector('[data-new]').onclick=form;
-        main.querySelector('[data-list]').onclick=restore;
-        main.querySelector('[data-original]').onclick=()=>{sessionStorage.setItem('rd-demo','1');location.reload();};
+        const emptyState='<p>'+escape(message)+'</p><div class="rd-actions"><button data-new>导入南北方案</button><button data-list>刷新任务列表</button><button data-original>打开原工作空间</button></div>';
+        const page=reportPages[section()];
+        main.innerHTML=page ? page.render({
+          stateClass:'rd-empty', projectTitle:'', history:'', emptyState, status:'', delivery:'', error:'',
+          reader:'', filesAttributes:'hidden', cards:'', preview:'', evidence:'', map:'', actions:''
+        }) : '<section class="rd-report rd-empty"><h1>路径报告工作台</h1>'+emptyState+'</section>';
+        main.querySelector('[data-new]')?.addEventListener('click',form);
+        main.querySelector('[data-list]')?.addEventListener('click',restore);
+        main.querySelector('[data-original]')?.addEventListener('click',()=>{if(shared){location.hash='overview';return;}sessionStorage.setItem('rd-demo','1');location.reload();});
       }
     }
     return;
@@ -106,13 +120,25 @@ function draw(){
   const canCancel=['running','queued'].includes(job?.status);
   const summaries=(job?.summary||[]).map(r=>'<tr><th>'+escape(r.name)+'</th><td>'+r.km.toFixed(3)+' km</td><td>'+r.tortuosity.toFixed(3)+'</td><td>'+escape(r.counties.join('、'))+'</td></tr>').join('');
   const evidence=summaries?'<section class="rd-evidence"><h3>沿线路径</h3><table><thead><tr><th>方案</th><th>长度</th><th>曲折系数</th><th>行经县区</th></tr></thead><tbody>'+summaries+'</tbody></table></section>':'';
-  const map=job?.has_map&&['comparison','description','overview'].includes(key)?'<details class="rd-map"><summary>查看南北方案与敏感区叠加图</summary><a href="/api/kml-jobs/'+selected+'/map" target="_blank" rel="noopener"><img loading="lazy" src="/api/kml-jobs/'+selected+'/map" alt="南北方案与沿线敏感区叠加图"></a></details>':'';
-  const heads={description:['方案','出线段描述'],comparison:['指标','北方案','南方案'],compliance:['方案','核查结果','冲突事项','正文组织']};
+  const map=job?.has_map?'<details class="rd-map"><summary>查看南北方案与敏感区叠加图</summary><a href="/api/kml-jobs/'+selected+'/map" target="_blank" rel="noopener"><img loading="lazy" src="/api/kml-jobs/'+selected+'/map" alt="南北方案与沿线敏感区叠加图"></a></details>':'';
+  const page=reportPages[key];
   const previewRows=job?.previews?.[key]||[];
-  const preview=previewRows.length?'<section class="rd-evidence"><h3>'+groups[key]+'摘要</h3><table><thead><tr>'+heads[key].map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+previewRows.map(row=>'<tr>'+row.map(cell=>'<td>'+escape(cell)+'</td>').join('')+'</tr>').join('')+'</tbody></table></section>':'';
+  const preview=previewRows.length?'<section class="rd-evidence"><h3>'+groups[key]+'摘要</h3><table><thead><tr>'+page.summaryColumns.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+previewRows.map(row=>'<tr>'+row.map(cell=>'<td>'+escape(cell)+'</td>').join('')+'</tr>').join('')+'</tbody></table></section>':'';
   const hasReader=key!=='overview'&&key!=='assembly'&&job?.groups[key]?.length;
   const metrics=(job?.routes||[]).map(r=>'<div class="route-metric"><small>'+(r.id==='upper'?'北方案':'南方案')+'长度</small><div><b>'+r.km.toFixed(3)+'</b> <span>km</span></div></div>').join('');
-  const html='<section class="rd-report"><header><div><p>'+escape(title)+'</p><h1>'+escape(groups[key]||'报告总览')+'</h1></div><select aria-label="切换报告任务" id="rd-history">'+history+'</select></header><div class="rd-status" role="status"><div class="route-status"><small>报告状态</small><strong>'+escape(status)+'</strong>'+escape(groups[current]||'')+'</div>'+metrics+'</div>'+deliveryPanel() + (error||job?.error?'<p role="alert">'+escape(error||job.error)+'</p>':'')+(error?'<button id="rd-retry">重新读取任务</button>':'')+(hasReader?'<div id="rd-reading"></div><details class="rd-files"><summary>生成稿下载与指标摘要</summary>':'')+'<div class="rd-grid">'+visible.map(card).join('')+'</div>'+preview+evidence+map+(hasReader?'</details>':'')+'<div class="rd-actions">'+(canCancel?'<button id="rd-cancel">取消生成</button>':'')+'<button id="rd-demo">返回原工作空间</button></div></section>';
+  const slots={
+    stateClass:'', projectTitle:escape(title), emptyState:'',
+    history:'<select aria-label="切换报告任务" id="rd-history">'+history+'</select>',
+    status:'<div class="rd-status" role="status"><div class="route-status"><small>报告状态</small><strong>'+escape(status)+'</strong>'+escape(groups[current]||'')+'</div>'+metrics+'</div>',
+    delivery:deliveryPanel(),
+    error:(error||job?.error?'<p role="alert">'+escape(error||job.error)+'</p>':'')+(error?'<button id="rd-retry">重新读取任务</button>':''),
+    reader:hasReader?'<div id="rd-reading"></div>':'', filesAttributes:hasReader?'':'open',
+    cards:visible.map(card).join(''), preview, evidence, map,
+    actions:'<div class="rd-actions">'+(canCancel?'<button id="rd-cancel">取消生成</button>':'')+'<button id="rd-demo">返回原工作空间</button></div>'
+  };
+  const html=page ? page.render(slots,job) :
+    '<section class="rd-report"><header><div><p>'+slots.projectTitle+'</p><h1>'+escape(groups[key]||'报告总览')+'</h1></div>'+slots.history+'</header>'+
+    slots.status+slots.delivery+slots.error+'<div class="rd-grid">'+slots.cards+'</div>'+evidence+map+slots.actions+'</section>';
   if(main.dataset.rdContent===html && main.querySelector('.rd-report'))return;
   const sameReport = main.dataset.rdView === selected+'/'+key;
   const previousReader = sameReport && main.querySelector('#rd-reading');
@@ -120,8 +146,8 @@ function draw(){
   main.dataset.rdContent=html;
   main.dataset.rdView=selected+'/'+key;
   main.innerHTML=html;
-  if(hasReader){
-    const host=main.querySelector('#rd-reading');
+  const host=main.querySelector('#rd-reading');
+  if(hasReader && host){
     if(previousReader) host.replaceWith(previousReader);
     else reader(host,selected,key);
   }
@@ -135,12 +161,14 @@ function draw(){
   };
   if(book && new URL(location.href).searchParams.get('doc')==='assembly')book.open=true;
   const indicator=document.querySelector('.sys-status');if(indicator)indicator.innerHTML='<span class="dot"></span>报告工作空间<small>已连接当前报告任务</small>';
-  document.querySelector('#rd-history').onchange=e=>enterTask(e.target.value);
-  document.querySelector('#rd-demo').onclick=()=>{
+  main.querySelector('#rd-history')?.addEventListener('change',e=>enterTask(e.target.value));
+  main.querySelector('#rd-demo')?.addEventListener('click',()=>{
+    if(shared){location.hash='overview';return;}
     sessionStorage.setItem('rd-active',selected);
     sessionStorage.setItem('rd-demo','1');
     location.assign(taskUrl(null,section()).href);
-  };
+  });
+  page?.mount?.(main,job);
   const retry=main.querySelector('#rd-retry');if(retry)retry.onclick=refresh;
   const cancel=document.querySelector('#rd-cancel');if(cancel)cancel.onclick=async()=>{try{await request('/api/reports/'+selected+'/cancel',{method:'POST'});refresh();}catch(e){error=e.message;draw();}};
 }
@@ -166,7 +194,9 @@ dialog.querySelector('#rd-close').onclick=()=>dialog.close();
 dialog.querySelector('form').onsubmit=async e=>{
   e.preventDefault();const button=dialog.querySelector('[type=submit]');button.disabled=true;
   try {
-    const data=await request('/api/kml-jobs',{method:'POST',body:new FormData(e.target)});
+    const files=new FormData(e.target);
+    if(project.id){files.set('projectId',project.id);files.set('projectVersion',project.version);}
+    const data=await request('/api/kml-jobs',{method:'POST',body:files});
     ids=[data.id,...ids].slice(0,30);localStorage.setItem(slot,JSON.stringify(ids));dialog.close();enterTask(data.id);
   }catch(err){dialog.querySelector('[role=alert]').textContent=err.message;}finally{button.disabled=false;}
 };
@@ -178,15 +208,27 @@ new MutationObserver(()=>{draw();const top=document.querySelector('.top-tools');
 }).observe(app,{childList:true,subtree:true});
 document.addEventListener('rd-revision-change',e=>{if(e.detail===selected)refresh();});
 async function restore(){
+  const current=++generation;
   try{
-    const result=await request('/api/kml-jobs/recent');
+    const query=shared?'?'+new URLSearchParams({projectId:project.id||'',projectVersion:project.version||''}):'';
+    const result=await request('/api/kml-jobs/recent'+query);
+    if(current!==generation)return;
     listError='';jobs=new Map((result.jobs||[]).map(item=>[item.id,item]));
     ids=result.ids;localStorage.setItem(slot,JSON.stringify(ids));
     if(requested&&!ids.includes(requested))ids=[requested,...ids];
     if(!ids.includes(selected)&&!sessionStorage.getItem('rd-demo')) selected=(result.jobs||[]).find(item=>item.has_report)?.id || ids[0];
-  }catch(e){listError='无法读取任务列表：'+e.message;}
+  }catch(e){if(current!==generation)return;listError='无法读取任务列表：'+e.message;}
   listLoaded=true;
-  if(selected && !requested)history.replaceState(history.state,'',taskUrl(selected,section()));
+  if(selected && !requested && Object.hasOwn(groups,section()))history.replaceState(history.state,'',taskUrl(selected,section()));
   draw();refresh();
 }
 restore();
+
+document.addEventListener('workspace-project',event=>{
+  project=event.detail;
+  clearTimeout(timer);
+  ++seq;
+  ids=[];jobs.clear();job=null;requested=null;selected=null;error='';listLoaded=false;
+  history.replaceState(history.state,'',taskUrl(null,section()));
+  restore();
+});

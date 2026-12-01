@@ -1,0 +1,6 @@
+.rd-ask{margin:0 0 1rem;border:1px solid #b7cec5;border-radius:9px;background:#f5f9f7;padding:12px 16px}
+.rd-ask summary{cursor:pointer;color:#184d40;font-weight:650}
+.rd-ask form,.rd-ask label{display:grid;gap:6px}
+.rd-ask form{gap:10px;margin-top:12px}
+.rd-ask textarea,.rd-ask select{font:inherit;padding:9px;width:100%;min-width:0;box-sizing:border-box}
+.rd-ask button{justify-self:start}.rd-ask p:empty{display:none}.rd-answer p{white-space:pre-wrap;overflow-wrap:anywhere}

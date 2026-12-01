@@ -4,7 +4,7 @@ import {SAMPLE} from './test-fixtures.mjs';
 import {createLettersInput,updateLettersInput,reviewLetter} from './dist/letters-core.mjs';
 import {jsonEqual} from './dist/json-values.mjs';
 import {createLettersTask} from './backend/letters-agent.mjs';
-import {renderLetters,handleLetters,preserveLettersMenu,searchLetterAgreements} from './dist/letters-ui.mjs';
+import {renderLetters,handleLetters,preserveLettersMenu,searchLetterAgreements} from '../Workbench/modules/letters/page.mjs';
 import {emptyWorkspace} from './dist/workspace-state.mjs';
 
 function fixture({stale=false,count=1,generatedIds=null,initialSelected=null,withoutTask=false,isDemo=false}={}){
@@ -184,7 +184,7 @@ test('勾选立即切换到对应单位，取消勾选过滤预览，清空选�
   assert.ok(preview().includes(c.unit+'：'));assert.ok(!preview().includes(a.unit));
   await handleLetters({dataset:{op:'select',id:c.id},checked:false});
   assert.match(preview(),/尚未勾选协议事项/);assert.doesNotMatch(preview(),/letter-paper|data-op="confirm"/);
-  const reloaded=await import('./dist/letters-ui.mjs?selectreload='+crypto.randomUUID());
+  const reloaded=await import('../Workbench/modules/letters/page.mjs?selectreload='+crypto.randomUUID());
   assert.match(reloaded.renderLetters(f.env),/尚未勾选协议事项/);assert.deepEqual(JSON.parse(f.storage.get(f.key)).selected,[]);assert.equal(calls,0);
  }finally{globalThis.fetch=original;}
 });
@@ -197,7 +197,7 @@ test('新增勾选未生成单位显示该单位待生成状态，并阻止对�
   const other={...structuredClone(f.input.agreements[0]),id:'AGR-NOT-GENERATED',unit:'尚未生成的测试单位'};
   const saved=JSON.parse(f.storage.get(f.key));saved.input.agreements.push(other);saved.selected=[f.input.agreements[0].id];f.storage.set(f.key,JSON.stringify(saved));
   // A fresh module emulates reloading an older task with a newly added agreement.
-  const ui=await import('./dist/letters-ui.mjs?newagreement='+crypto.randomUUID());let html='';
+  const ui=await import('../Workbench/modules/letters/page.mjs?newagreement='+crypto.randomUUID());let html='';
   const env={...f.env,render:()=>{html=ui.renderLetters(env)}};env.render();
   await ui.handleLetters({dataset:{op:'select',id:other.id},checked:true});
   const preview=html.split('letter-preview-body">')[1].split('</section>')[0];
@@ -230,7 +230,7 @@ test('尚无任务时勾选也能显示单位，取消全部选择显示明确�
 test('导入后的勾选编号与旧函件相同但单位不同，不预览未勾选旧单位',()=>{
  const f=fixture({count:3}),[a,b,c]=f.input.agreements;
  const saved=JSON.parse(f.storage.get(f.key));saved.selected=[b.id];saved.input.agreements[1].unit='新导入的收函单位';f.storage.set(f.key,JSON.stringify(saved));
- const run=async()=>{const ui=await import('./dist/letters-ui.mjs?importunit='+crypto.randomUUID());const html=ui.renderLetters(f.env),preview=html.split('letter-preview-body">')[1].split('</section>')[0];assert.match(preview,/新导入的收函单位/);assert.match(preview,/尚未生成函件/);assert.ok(!preview.includes(a.unit)&&!preview.includes(b.unit)&&!preview.includes(c.unit));};
+ const run=async()=>{const ui=await import('../Workbench/modules/letters/page.mjs?importunit='+crypto.randomUUID());const html=ui.renderLetters(f.env),preview=html.split('letter-preview-body">')[1].split('</section>')[0];assert.match(preview,/新导入的收函单位/);assert.match(preview,/尚未生成函件/);assert.ok(!preview.includes(a.unit)&&!preview.includes(b.unit)&&!preview.includes(c.unit));};
  return run();
 });
 
@@ -243,7 +243,7 @@ test('同编号重导覆盖当前工作副本后立即重读勾选结果，不�
 test('模拟任务也按本次事项过滤，不把任务中其余未选择结果放入预览',async()=>{
  const f=fixture({count:3}),[a,b,c]=f.input.agreements,sim=structuredClone(f.task);sim.id='SIM-FILTER';sim.simulation={stage:'已完成',agreementIds:[b.id]};sim.status='simulation_completed';
  const saved=JSON.parse(f.storage.get(f.key));saved.simulationView=sim.id;f.storage.set(f.key,JSON.stringify(saved));f.env.tasks.unshift(sim);
- const ui=await import('./dist/letters-ui.mjs?simfilter='+crypto.randomUUID());const html=ui.renderLetters(f.env),preview=html.split('letter-preview-body">')[1].split('</section>')[0];assert.ok(preview.includes(b.unit));assert.ok(!preview.includes(a.unit)&&!preview.includes(c.unit));assert.match(html,/已选 1 项/);
+ const ui=await import('../Workbench/modules/letters/page.mjs?simfilter='+crypto.randomUUID());const html=ui.renderLetters(f.env),preview=html.split('letter-preview-body">')[1].split('</section>')[0];assert.ok(preview.includes(b.unit));assert.ok(!preview.includes(a.unit)&&!preview.includes(c.unit));assert.match(html,/已选 1 项/);
 });
 
 function fillNewAgreement(f,unit='新增测试单位'){
@@ -297,7 +297,7 @@ test('尚无任务时可删除到零项，刷新仍为空，新增和生成校�
   globalThis.fetch=async()=>{calls++;throw new Error('不应请求接口')};
   await handleLetters({dataset:{op:'remove-agreement',id}});
   assert.match(f.html,/协议清单 · 0/);assert.match(f.html,/尚未勾选协议事项/);assert.deepEqual(JSON.parse(f.storage.get(f.key)).input.agreements,[]);
-  const ui=await import('./dist/letters-ui.mjs?emptyafterdelete='+crypto.randomUUID());assert.match(ui.renderLetters(f.env),/协议清单 · 0/);
+  const ui=await import('../Workbench/modules/letters/page.mjs?emptyafterdelete='+crypto.randomUUID());assert.match(ui.renderLetters(f.env),/协议清单 · 0/);
   await handleLetters({dataset:{op:'run-template'}});assert.match(f.toasts.at(-1),/协议清单需包含/);assert.equal(calls,0);
  }finally{globalThis.fetch=original;}
 });
@@ -354,7 +354,7 @@ test('正式模型起草先确认单位与事项清单，确认和预览不调�
 test('清单校验仅列出未填完整的勾选单位及具体字段，完整项无需重复填写',async()=>{
  const f=fixture({count:3}),[a,b,c]=f.input.agreements;
  const saved=JSON.parse(f.storage.get(f.key));saved.input.agreements[1].scope=' ';saved.input.agreements[2].points='';f.storage.set(f.key,JSON.stringify(saved));
- const ui=await import('./dist/letters-ui.mjs?listmissing='+crypto.randomUUID());let html='';const env={...f.env,render:()=>{html=ui.renderLetters(env)}};env.render();
+ const ui=await import('../Workbench/modules/letters/page.mjs?listmissing='+crypto.randomUUID());let html='';const env={...f.env,render:()=>{html=ui.renderLetters(env)}};env.render();
  await ui.handleLetters({dataset:{op:'confirm-list'}});assert.equal(f.modal.title,'清单资料待补充');assert.ok(!f.modal.body.includes(a.unit));assert.ok(f.modal.body.includes(b.unit)&&f.modal.body.includes(c.unit));assert.match(f.modal.body,/行政区域 \/ 区段/);assert.match(f.modal.body,/待补充：征询事项/);assert.match(f.modal.body,/data-index="1"/);assert.match(f.modal.body,/data-index="2"/);
  await ui.handleLetters({dataset:{op:'select',id:b.id},checked:false});await ui.handleLetters({dataset:{op:'select',id:c.id},checked:false});
  await ui.handleLetters({dataset:{op:'confirm-list'}});assert.equal(f.modal.title,'确认征询单位与事项清单');assert.equal(JSON.parse(f.storage.get(f.key)).input.agreements[0].points,a.points);
@@ -393,7 +393,7 @@ test('保存失败保留输入并显示可恢复的重试提示，重试刷新�
   await f.field('#letter-save').onclick();
   assert.match(f.html,/资料同步失败/);assert.match(f.html,/模拟同步失败/);assert.match(f.html,/data-op="sync"[^>]*>重试更新/);
   assert.equal(JSON.parse(f.storage.get(f.key)).input.project.issueDate,'2026-10-23');
-  const reloaded=await import('./dist/letters-ui.mjs?reload='+crypto.randomUUID());
+  const reloaded=await import('../Workbench/modules/letters/page.mjs?reload='+crypto.randomUUID());
   assert.match(reloaded.renderLetters(f.env),/资料同步失败/);
   fail=false;serverTask.revision++;
   await handleLetters({dataset:{op:'sync'}});
@@ -458,7 +458,7 @@ test('模拟入口提交独立副本，展示模拟结果并能返回原任务�
   await handleLetters({dataset:{op:'simulate'}});
   assert.equal(requests.length,2);assert.match(f.html,/模拟测试 · 已完成/);assert.match(f.html,/已模拟确认/);assert.match(f.html,/data-op="real-view"/);
   assert.doesNotMatch(f.html,/data-op="sync"/);assert.deepEqual(JSON.parse(f.storage.get(f.key)).input,source);assert.equal(f.env.tasks.find(t=>t.id===f.task.id).input.project.issuer,source.project.issuer);
-  const reloaded=await import('./dist/letters-ui.mjs?simreload='+crypto.randomUUID());assert.match(reloaded.renderLetters(f.env),/模拟测试 · 已完成/);
+  const reloaded=await import('../Workbench/modules/letters/page.mjs?simreload='+crypto.randomUUID());assert.match(reloaded.renderLetters(f.env),/模拟测试 · 已完成/);
   await handleLetters({dataset:{op:'real-view'}});assert.doesNotMatch(f.html,/模拟测试 · 已完成/);assert.match(f.html,/data-op="run-llm"/);assert.equal(JSON.parse(f.storage.get(f.key)).simulationView,undefined);
  }finally{globalThis.fetch=original;}
 });
@@ -467,7 +467,7 @@ test('模拟结果也可申请Excel台账，单位推荐入口在模拟视图中
  const original=globalThis.fetch;
  try{const f=fixture(),sim=structuredClone(f.task);sim.id='SIM-LEDGER';sim.simulation={stage:'已完成',agreementIds:f.input.agreements.map(a=>a.id)};sim.status='simulation_completed';sim.result.letters[0].status='simulated';
   const saved=JSON.parse(f.storage.get(f.key));saved.simulationView=sim.id;f.storage.set(f.key,JSON.stringify(saved));f.env.tasks.unshift(sim);
-  const ui=await import('./dist/letters-ui.mjs?simledger='+crypto.randomUUID());const html=ui.renderLetters(f.env);assert.match(html,/data-op="recommend-recipients" disabled/);
+  const ui=await import('../Workbench/modules/letters/page.mjs?simledger='+crypto.randomUUID());const html=ui.renderLetters(f.env);assert.match(html,/data-op="recommend-recipients" disabled/);
   let requested=false;globalThis.fetch=async(url,options)=>{const b=JSON.parse(options.body);assert.equal(b.action,'export');assert.equal(b.format,'xlsx');requested=true;return new Response(JSON.stringify({error:{message:'测试台账请求已到达'}}),{status:400})};
   await ui.handleLetters({dataset:{op:'xlsx'}});assert.equal(requested,true);assert.equal(f.toasts.at(-1),'测试台账请求已到达');
  }finally{globalThis.fetch=original;}
@@ -488,7 +488,7 @@ test('协议清单重置保留工程与发函资料，仅清当前路径，确�
   assert.equal(f.storage.get(otherKey),other);assert.deepEqual(f.env.config,config);assert.deepEqual(f.env.tasks,[task]);
   assert.deepEqual(JSON.parse(f.storage.get(saved.backupKey)).state,JSON.parse(before));
   assert.match(f.html,/协议清单 · 0/);assert.doesNotMatch(f.html,/letter-paper|当前函件有资料待同步/);
-  const reloaded=await import('./dist/letters-ui.mjs?listreset='+crypto.randomUUID());
+  const reloaded=await import('../Workbench/modules/letters/page.mjs?listreset='+crypto.randomUUID());
   assert.match(reloaded.renderLetters(f.env),/协议清单 · 0/);
  }finally{globalThis.fetch=original;}
 });
@@ -528,7 +528,7 @@ test('重置确认后清空清单、选择、正文和填写内容，备份旧�
   assert.deepEqual(JSON.parse(f.storage.get(saved.backupKey)).state,JSON.parse(before));
   assert.deepEqual(f.env.tasks,[task]);assert.deepEqual(f.env.config,config);
   assert.match(f.html,/协议清单 · 0/);assert.match(f.html,/尚未勾选协议事项/);assert.doesNotMatch(f.html,/class="letter-paper|当前函件有资料待同步|data-op="select"/);
-  const reloaded=await import('./dist/letters-ui.mjs?reset='+crypto.randomUUID());
+  const reloaded=await import('../Workbench/modules/letters/page.mjs?reset='+crypto.randomUUID());
   assert.match(reloaded.renderLetters(f.env),/协议清单 · 0/);assert.doesNotMatch(reloaded.renderLetters(f.env),/class="letter-paper|data-op="select"/);
   const next=structuredClone(task);next.id='AFTER-RESET-'+crypto.randomUUID();f.env.tasks.unshift(next);
   assert.match(reloaded.renderLetters(f.env),/尚未勾选协议事项/);assert.doesNotMatch(reloaded.renderLetters(f.env),/class="letter-paper/);

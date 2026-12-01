@@ -1,3 +1,4 @@
+import {integrationSession} from './scripts/integration-session.mjs';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
@@ -6,11 +7,12 @@ import path from 'node:path';
 import {resolveExportPython} from './backend/python-runtime.mjs';
 import {SAMPLE} from './test-fixtures.mjs';
 import {createLettersInput} from './dist/letters-core.mjs';
-import {renderLetters,handleLetters} from './dist/letters-ui.mjs';
-const dir=await mkdtemp(path.join(tmpdir(),'tx-letter-management-')),origin='http://127.0.0.1:4328';let child,logs='';
+import {renderLetters,handleLetters} from '../Workbench/modules/letters/page.mjs';
+const dir=await mkdtemp(path.join(tmpdir(),'tx-letter-management-')),origin='http://127.0.0.1:4338';let child,logs='';
+const session=integrationSession(origin);
 async function api(p,b,code=200){const r=await fetch(origin+p,{method:b?'POST':'GET',headers:b?{'Content-Type':'application/json'}:undefined,body:b?JSON.stringify(b):undefined}),v=await r.json();assert.equal(r.status,code,JSON.stringify(v));return v;}
-async function start(){child=spawn(process.execPath,['server.mjs'],{env:{...process.env,PORT:'4328',TX_DATA_DIR:dir,LLM_MODEL:'',LLM_API_KEY:''},stdio:['ignore','pipe','pipe']});child.stdout.on('data',d=>logs+=d);child.stderr.on('data',d=>logs+=d);await new Promise((r,j)=>{child.stdout.once('data',r);child.once('error',j);child.once('exit',()=>j(new Error(logs)))});}
-async function stop(){if(child){const c=child;child=null;await new Promise(r=>{c.once('exit',r);c.kill()})}}
+async function start(){child=spawn(process.execPath,['server.mjs'],{env:{...process.env,...session.env,PORT:'4338',TX_DATA_DIR:dir,LLM_MODEL:'',LLM_API_KEY:''},stdio:['ignore','pipe','pipe']});child.stdout.on('data',d=>logs+=d);child.stderr.on('data',d=>logs+=d);await new Promise((r,j)=>{child.stdout.once('data',r);child.once('error',j);child.once('exit',()=>j(new Error(logs)))});await session.login();}
+async function stop(){if(child){const c=child;child=null;if(c.exitCode!==null||c.signalCode!==null)return;await new Promise(r=>{c.once('exit',r);c.kill()})}}
 const fields=new Map(),field=id=>{if(!fields.has(id))fields.set(id,{value:'',checked:false,textContent:'',disabled:false,files:[],close(){}});return fields.get(id)};
 globalThis.document={querySelector:field};const storage=new Map();globalThis.localStorage={getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)};
 let modal,html='',tasks=[],input,context,env;const toasts=[];
@@ -36,7 +38,7 @@ try{
  field('#tpl-toggle-9').onclick();field('#tpl-actor').value='模板维护人';await field('#tpl-apply').onclick();await api('/api/v1/tasks',request,400);
  task=await api('/api/v1/tasks/'+task.id,{action:'status'});assert.equal(task.result.letters[0].templateRef.version,'1.0');const bodyBefore=task.result.letters[0].bodyBlocks;
  // Reload UI module so its input cache matches this independent task fixture.
- setupUI(complete,[task]);const ui=await import('./dist/letters-ui.mjs?management='+crypto.randomUUID());env.render=()=>{html=ui.renderLetters(env)};env.render();
+ setupUI(complete,[task]);const ui=await import('../Workbench/modules/letters/page.mjs?management='+crypto.randomUUID());env.render=()=>{html=ui.renderLetters(env)};env.render();
  await ui.handleLetters({dataset:{op:'confirm'}});field('#lr-name').value='测试审校人';field('#lr-note').value='已核对测试正文、参数与实际附件';field('#lr-check').checked=true;await field('#letter-save').onclick();task=tasks[0];assert.equal(task.status,'confirmed');
  for(const [state,summary,closure] of [['已发出待回复','',''],['已回复','=测试回复文本',''],['已闭环','=测试回复文本','业务人员记录处理结果']]){
   await ui.handleLetters({dataset:{op:'correspondence'}});field('#ledger-state').value=state;field('#ledger-sent').value='2026-10-25';field('#ledger-replied').value=state==='已发出待回复'?'':'2026-10-25';field('#ledger-summary').value=summary;field('#ledger-closure').value=closure;field('#ledger-reference').value='测试文号';field('#ledger-notes').value='测试备注';field('#ledger-correction').value='';field('#ledger-actor').value='台账登记人';await field('#ledger-save').onclick();task=tasks[0];assert.equal(task.result.letters[0].correspondence.state,state);

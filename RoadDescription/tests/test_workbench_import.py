@@ -19,7 +19,7 @@ def test_import_pair_stages_only_its_own_evidence(tmp_path):
     config=tmp_path/'config.json'
     config.write_text(json.dumps({'output_dir':'seed','route_source':'kml','start':[0,0],'agents':{
         'assembly':{'section_notes':'prior-case.json'}}}))
-    app=create_app(config,tmp_path/'jobs')
+    app=create_app(config,tmp_path/'jobs',authenticated=False)
     queue=Mock()
     app.extensions['reports'].pool.submit=queue
     client=app.test_client()

@@ -6,7 +6,7 @@ import {validateContext} from './dist/engine.mjs';
 import {createLettersInput,planLetters} from './dist/letters-core.mjs';
 import {readLetterWorkbook} from './backend/letter-xlsx.mjs';
 import {readFile} from 'node:fs/promises';
-import {openLetterTableImport} from './dist/letter-table-ui.mjs';
+import {openLetterTableImport} from '../Workbench/modules/letters/letter-table-ui.mjs';
 import {replaceEngineeringLetters} from './dist/engineering-import.mjs';
 const current=()=>createLettersInput(SAMPLE,SAMPLE.routes[0]);
 test('表格解析支持Excel换行及引号，旧两列不编造区段事项或正式单位',()=>{
@@ -36,7 +36,7 @@ test('工作簿预览是独立副本，未确认不改变旧输入，不自动�
 });
 test('实际XLSX模板能解析，再按字段映射工程、三项协议与测试TXT，正式资料禁止内嵌模拟附件',async()=>{
  const name='征询函输入模板.xlsx';
- const b=await readFile('dist/assets/'+name);
+ const b=await readFile('../Workbench/modules/letters/assets/'+name);
  const wb=await readLetterWorkbook(process.cwd(),{name,base64:b.toString('base64')});
  const values={'工程编号':'XLSX-TEST-20261028','工程名称':'测试工程','工程版本':'test-v1','路径编号':'A','工程概况':'测试工程概况','路径描述':'测试路径','是否测试样例':'是','联系电话':'测试联系电话','发函日期':'2026-10-28'};
  wb.sheets.find(s=>s.name==='工程信息').rows.slice(1).forEach(r=>r[1]=values[r[0]]||'');

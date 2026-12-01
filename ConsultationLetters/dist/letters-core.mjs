@@ -1,11 +1,11 @@
-import {SPECIAL_LETTER_TEMPLATES,CROSSING_FIELDS,crossingRows,validateCrossingRows,crossingTables,normalizeAttachmentName,requestParagraph,buildLetterTitle,assembleTemplateBody} from './letter-rules.mjs';
+import {SPECIAL_LETTER_TEMPLATES,CROSSING_FIELDS,crossingRows,validateCrossingRows,crossingTables,normalizeAttachmentName,requestParagraph,buildLetterTitle,assembleTemplateBody,internalLetterNote} from './letter-rules.mjs';
 import {jsonEqual} from './json-values.mjs';
-import {allowsRouteAlternatives,conflictsWithSingleRoute,findAlternativeWording,letterAlternativeWording,singleRouteWording} from './letter-scenario.mjs';
-// 函件结构根据征询业务所需字段归纳。
+import {publicationFields,allowsRouteAlternatives,conflictsWithSingleRoute,findAlternativeWording,letterAlternativeWording,singleRouteWording} from './letter-scenario.mjs';
+// 函件结构来自两批用户参考资料的字段归纳；以下为可审阅模板，不复用历史印章、联系人或批复事实。
 export const LETTER_TEMPLATES = [
  {id:'general',name:'一般路径征询',version:'1.0',source:'部门发函样例／林业、政府、生态环境',required:[],attachments:['路径图'],purpose:'征询所辖范围内线路路径方案的意见及后续协调要求'},
- {id:'water',name:'河道与航道征询',version:'1.0',source:'河道征询规则／跨河档号与坐标附件',required:[['facilityName','河流或航道名称'],['spanStart','跨越档起点杆塔'],['spanEnd','跨越档终点杆塔'],['coordinateSystem','坐标基准']],attachments:['路径图','坐标表'],purpose:'征询河道或航道跨越路径方案及管理要求'},
- {id:'highway',name:'公路跨越征询',version:'1.0',source:'公路跨越规则／跨越函技术表',required:[['facilityName','公路名称'],['spanStart','跨越档起点杆塔'],['spanEnd','跨越档终点杆塔'],['angleDeg','交叉角 °'],['spanLengthM','档距 m'],['horizontalDistanceM','杆塔至公路最小水平距离 m'],['clearanceM','导线至路面最小距离 m'],['chainage','跨越点里程']],attachments:['航带图','平断面图'],purpose:'征询线路跨越公路路径方案及相关协调意见'},
+ {id:'water',name:'河道与航道征询',version:'1.0',source:'肇庆水利局发函／跨河档号与坐标附件',required:[['facilityName','河流或航道名称'],['spanStart','跨越档起点杆塔'],['spanEnd','跨越档终点杆塔'],['coordinateSystem','坐标基准']],attachments:['路径图','坐标表'],purpose:'征询河道或航道跨越路径方案及管理要求'},
+ {id:'highway',name:'公路跨越征询',version:'1.0',source:'大埔电厂项目／S12梅龙高速跨越函技术表',required:[['facilityName','公路名称'],['spanStart','跨越档起点杆塔'],['spanEnd','跨越档终点杆塔'],['angleDeg','交叉角 °'],['spanLengthM','档距 m'],['horizontalDistanceM','杆塔至公路最小水平距离 m'],['clearanceM','导线至路面最小距离 m'],['chainage','跨越点里程']],attachments:['航带图','平断面图'],purpose:'征询线路跨越公路路径方案及相关协调意见'},
  {id:'mineral',name:'压覆矿产资源核查',version:'1.0',source:'压矿核查函／中心线范围及转角坐标表',required:[['leftBufferM','中心线左侧核查范围 m'],['rightBufferM','中心线右侧核查范围 m'],['coordinateSystem','坐标基准']],attachments:['路径图','坐标表'],purpose:'申请核查指定线路区段及经确认范围内的矿产资源情况'},
  {id:'aviation',name:'民航协调征询',version:'1.0',source:'民航发函／杆塔经纬度和拟建绝对高程附件',required:[['facilityName','机场名称'],['coordinateSystem','经纬度坐标基准'],['elevationDatum','高程基准']],attachments:['路径图','杆塔坐标高程表'],purpose:'征询相关线路与杆塔布置的航空协调意见'},
  ...SPECIAL_LETTER_TEMPLATES
@@ -66,18 +66,34 @@ export function planLetters(input,options={},assets={}){
   if(display!==original)warnings.push(label+'中的方案标识已转为本次征询路径表述，请复核');
   const risk=!allowAlternatives&&findAlternativeWording(display);
   if(risk)add('publication.'+key,label+'涉及方案标识或比较，请核对并只填写本次征询路径（'+risk+'）',true);
+  if(internalLetterNote.test(display))add('publication.'+key+'.internal',label+'含内部演示或复核字样，请从对外正文资料中移除',true);
+  if(a.round==='first'&&/(?:前次|上次)(?:函件与意见|征询情况|发函情况)[：:]/.test(display))add('publication.'+key+'.round',label+'含前次征询段，首次发函只使用本轮资料',true);
  }
+ if(internalLetterNote.test(clean(input.project.documentNumber)))add('publication.documentNumber','发函文号含内部演示或复核字样，请填写实际文号或留空',true);
  const title=buildLetterTitle({...a,subject:outward.subject},input.project.name);
  const tables=crossingTables(a);
- const fields=t.required.filter(([k])=>!(a.crossings!==undefined&&rowFields.some(([field])=>field===k))&&present(a.facts?.[k])).map(([k,label])=>label+'：'+a.facts[k]);
- if(a.crossings!==undefined)fields.push('本次涉及'+a.crossings.length+'处跨越，逐项参数见'+tables[0].title);
- const special=fields.length?'本次相关技术资料如下：'+fields.join('；')+'。':'';
- const tokens={projectName:clean(input.project.name),projectOverview:outward['project.overview'],routeSummary:outward['route.summary'],requestItems:requestParagraph(outward.points),specialFacts:special,historySummary:[outward.previousLetter?'前次函件与意见：'+outward.previousLetter:'',outward.changeSummary?'本次路径调整说明：'+outward.changeSummary:''].filter(Boolean).join('\n')};
+ const {leftBufferM,rightBufferM,coordinateSystem}=a.facts||{};
+ const describeMineralRange=a.type==='mineral'&&present(leftBufferM)&&present(rightBufferM)
+  && ['leftBufferM','rightBufferM'].every(key=>t.required.some(([k])=>k===key));
+ const mineralFacts=describeMineralRange?[leftBufferM===rightBufferM
+  ? '本次核查范围为线路中心线两侧各'+leftBufferM+'米。'
+  : '本次核查范围为线路中心线左侧'+leftBufferM+'米、右侧'+rightBufferM+'米。',
+  present(coordinateSystem)&&t.required.some(([key])=>key==='coordinateSystem')&&'坐标基准为'+coordinateSystem+'。'
+ ].filter(Boolean).join(''):'';
+ const fields=t.required.filter(([key])=>present(a.facts?.[key])
+  && !rowFields.some(([field])=>field===key)
+  && !(describeMineralRange&&['leftBufferM','rightBufferM','coordinateSystem'].includes(key)))
+  .map(([key,label])=>label+'：'+a.facts[key]);
+ if(a.crossings!==undefined||rowFields.some(([field])=>present(a.facts?.[field]))){
+  fields.push('本次涉及'+(a.crossings?.length??1)+'处跨越，逐项参数见'+tables[0].title);
+ }
+ const special=mineralFacts+(fields.length?'本次相关技术资料如下：'+fields.join('；')+'。':'');
+ const tokens={projectName:clean(input.project.name),projectOverview:outward['project.overview'],routeSummary:outward['route.summary'],requestItems:requestParagraph(outward.points,a),specialFacts:special,historySummary:[outward.previousLetter?'前次函件与意见：'+outward.previousLetter:'',outward.changeSummary?'本次路径调整说明：'+outward.changeSummary:''].filter(Boolean).join('\n')};
  const letter={id:`LETTER-${index+1}`,agreementIds:[a.id],routeId:input.route.id,unit:clean(a.unit)||'收函单位待补充',type:a.type,typeLabel:t.name,scope:clean(a.scope),sourceStatus:a.status,replySummary:a.replySummary||'',round:a.round,...(allowAlternatives?{allowAlternatives:true}:{}),title,template:t.name+' v'+t.version,templateRef:{id:t.id,version:t.version,source:t.source,bodyBlocks:t.bodyBlocks||null,required:t.required,attachments:t.attachments},status:missing.some(m=>m.blocking)?'blocked':'draft',revision:1,missingFields:missing,warnings,attachments,tables,tokens,issuer:JSON.parse(JSON.stringify(input.project)),confirmations:[],edits:[],generation:{mode:'template'},bodyBlocks:[]};
  letter.bodyBlocks=assembleTemplateBody(t.bodyBlocks||['{{projectOverview}}','{{routeSummary}}','{{specialFacts}}',...(a.round!=='first'?['{{historySummary}}']:[]),'{{requestItems}}','专此函达，请予支持。'],tokens);
  const risk=letterAlternativeWording(letter);
  if(risk&&!missing.some(m=>m.field.startsWith('publication.')))add('publication.output','函件或附件名称涉及方案标识或比较，请核对（'+risk+'）',true);
- if(missing.some(m=>m.field.startsWith('publication.'))){letter.status='blocked';letter.bodyBlocks=[];letter.text='请先处理方案披露检查项再起草。';}
+ if(missing.some(m=>m.field.startsWith('publication.'))){letter.status='blocked';letter.bodyBlocks=[];letter.text='请先处理对外函件检查项再起草。';}
  else letter.text=renderLetterText(letter);
  return letter;
  });
@@ -139,6 +155,7 @@ export function reviewLetter(task,b){
 }
 
 export function assertLetterPublicationWording(letter,body){
+ if(publicationFields(letter,body).some(field=>internalLetterNote.test(field||'')))throw new Error('函件含内部复核或演示字样，请修正对外正文及附件名称');
  const wording=letterAlternativeWording(letter,body);
  if(wording)throw new Error('函件含方案标识或比较表述（'+wording+'），请核对本次征询路径后重新起草或编辑正文');
 }

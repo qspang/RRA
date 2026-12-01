@@ -73,6 +73,23 @@ class WordLayoutTests(unittest.TestCase):
         width=sum(int(n.get('{'+NS['w']+'}w')) for n in tree.findall('.//w:tblGrid/w:gridCol',NS))
         sec=d.sections[0];expected=(sec.page_width-sec.left_margin-sec.right_margin)/635
         self.assertLessEqual(abs(width-expected),5)
+    def test_crossing_table_precedes_request_in_outgoing_word(self):
+        for kind in ('water', 'highway'):
+            with self.subTest(kind=kind):
+                letter = fixture(kind)
+                route = '本段线路跨越测试设施。'
+                request = '请贵局核查上述跨越事项。'
+                letter.update(bodyBlocks=['工程概况。', route, request],
+                              tokens=dict(routeSummary=route, requestItems=request),
+                              tables=[dict(title='跨越参数表', headers=['设施'], rows=[['测试设施']])])
+                _, tree = self.render(letter)
+                elements = tree.find('w:body', NS)
+                ordered = ['TABLE' if e.tag == '{'+NS['w']+'}tbl' else
+                           ''.join(e.xpath('.//w:t/text()', namespaces=NS)) for e in elements]
+                intro = next(i for i, text in enumerate(ordered) if '本段线路跨越测试设施' in text)
+                self.assertLess(intro, ordered.index('TABLE'))
+                self.assertLess(ordered.index('TABLE'), ordered.index(request))
+
     def test_simulated_and_confirmed_states(self):
         l=fixture();l.update(simulation=True,status='simulated')
         _,tree=self.render(l)

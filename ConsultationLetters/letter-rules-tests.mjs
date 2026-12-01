@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {SAMPLE} from './test-fixtures.mjs';
-import {createLettersInput,planLetters,validateLettersInput,updateLettersInput} from './dist/letters-core.mjs';
+import {assertLetterPublicationWording,createLettersInput,planLetters,validateLettersInput,updateLettersInput} from './dist/letters-core.mjs';
 import {buildLetterTitle,normalizeAttachmentName,crossingRows} from './dist/letter-rules.mjs';
 import {createLetterResources,upgradeLetterResources,updateLetterResources,DEFAULT_BODY} from './backend/letter-resources.mjs';
 import {applyModel,letterMessages} from './backend/model.mjs';
@@ -56,11 +56,19 @@ test('模拟补全按跨越行白名单填入数字，保持原资料且不覆�
 });
 test('结构校验失败仅自动修正一次，二次失败不输出；鉴权失败不重试',async()=>{
  const original=globalThis.fetch;try{
-  for(const mode of ['repair','invalid','auth']){let calls=0;const t=task();globalThis.fetch=async()=>{calls++;return mode==='auth'?new Response('{}',{status:401}):response(calls===1||mode==='invalid'?['{{projectOverview}}','{{routeSummary}}','现就{{requestItems}}。']:['{{projectOverview}}','{{routeSummary}}','{{requestItems}}']);};await generateLetters(t,{model:'mock',apiKey:'synthetic',baseUrl:'http://mock'},async()=>{});const l=t.result.letters[0];assert.equal(calls,mode==='auth'?1:2);if(mode==='repair'){assert.equal(l.generation.promptVersion,'letters-paragraphs-v4');assert.deepEqual(l.generation.attempts.map(a=>a.passed),[false,true]);assert.ok(l.bodyBlocks.length);}else{assert.equal(l.status,'failed');assert.deepEqual(l.bodyBlocks,[]);assert.match(l.error,mode==='auth'?/鉴权失败/:/独立成段/);}}
+  for(const mode of ['repair','invalid','auth']){let calls=0;const t=task();globalThis.fetch=async()=>{calls++;return mode==='auth'?new Response('{}',{status:401}):response(calls===1||mode==='invalid'?['{{projectOverview}}','{{routeSummary}}','现就{{requestItems}}。']:['{{projectOverview}}','{{routeSummary}}','{{requestItems}}']);};await generateLetters(t,{model:'mock',apiKey:'synthetic',baseUrl:'http://mock'},async()=>{});const l=t.result.letters[0];assert.equal(calls,mode==='auth'?1:2);if(mode==='repair'){assert.equal(l.generation.promptVersion,'letters-outgoing-prose-v6');assert.deepEqual(l.generation.attempts.map(a=>a.passed),[false,true]);assert.ok(l.bodyBlocks.length);}else{assert.equal(l.status,'failed');assert.deepEqual(l.bodyBlocks,[]);assert.match(l.error,mode==='auth'?/鉴权失败/:/独立成段/);}}
  }finally{globalThis.fetch=original;}
 });
 
 test('平台英文类型与已提供的概况、路径、历史意见、多档参数原样接入',()=>{
  const c=structuredClone(SAMPLE);c.project.overview='平台已确认的工程概况';c.routes[0].summary='平台已确认的路径描述';Object.assign(c.agreements[0],{type:'highway',facts:{facilityName:'模拟高速'},crossings:[{...row}],previousLetter:'已提供的前次函件意见',changeSummary:'已提供的调整原因'});
  const i=createLettersInput(c,c.routes[0]);assert.equal(i.project.overview,c.project.overview);assert.equal(i.route.summary,c.routes[0].summary);assert.equal(i.agreements[0].type,'highway');assert.deepEqual(i.agreements[0].crossings,c.agreements[0].crossings);assert.equal(i.agreements[0].previousLetter,c.agreements[0].previousLetter);i.agreements[0].crossings[0].spanStart='NEW';assert.equal(c.agreements[0].crossings[0].spanStart,'NA1');
+});
+
+test('标题保留一次工程名，人工编辑和旧稿导出共用对外用语校验',()=>{
+ const letter=planLetters(input())[0];
+ assert.equal(buildLetterTitle({round:'first',type:'general',subject:'云山工程路径'},'云山工程'),'关于征询云山工程路径意见的函');
+ assert.throws(()=>assertLetterPublicationWording(letter,['内部复核意见：待修改。']),/内部复核/);
+ assert.throws(()=>assertLetterPublicationWording({...letter,bodyBlocks:['仅供复核。']}),/内部复核/);
+ assert.doesNotThrow(()=>assertLetterPublicationWording(letter,['请贵局复核线路位置。']));
 });

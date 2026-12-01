@@ -1,3 +1,7 @@
+import {workspacePool} from './backend/workspace-pool.mjs';
+import {initializeAccounts, manageAccounts, seedAdministrator} from '../Workbench/backend/accounts.mjs';
+import {authorizeRequest, checkWorkspaceWrite} from '../Workbench/backend/account-routes.mjs';
+import {modelUsageStore} from '../Workbench/backend/model-usage.mjs';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -24,7 +28,15 @@ await fs.mkdir(stateDir,{recursive:true});await fs.mkdir(path.join(stateDir,'ass
 const model=await modelStore(stateDir);
 const repository=await openRepository(stateDir,process.env.TX_DATA_DIR&&process.env.TX_USE_DATABASE!=='true'?'':process.env.TX_DATABASE_URL);
 let db={contexts:{},tasks:{},assets:{},files:{},...repository.initial};
-const projects=await projectStore(repository),knowledge=await knowledgeStore(repository,model);
+const pool = await workspacePool(repository,stateDir);
+await initializeAccounts(pool);
+const accounts = manageAccounts(pool), usage = await modelUsageStore(pool);
+if (process.env.TX_ADMIN_USERNAME && process.env.TX_ADMIN_PASSWORD) {
+ await seedAdministrator(pool,{username:process.env.TX_ADMIN_USERNAME,password:process.env.TX_ADMIN_PASSWORD});
+} else if (!(await pool.query("SELECT id FROM tx_accounts WHERE role='admin' AND enabled LIMIT 1")).rows.length) {
+ throw new Error('首次启动请在 ConsultationLetters/.env.local 设置 TX_ADMIN_USERNAME 和 TX_ADMIN_PASSWORD');
+}
+const projects=await projectStore({pool}),knowledge=await knowledgeStore(repository,model);
 db.letterResources??=createLetterResources();
 const upgradedResources=upgradeLetterResources(db.letterResources),resourcesUpgraded=upgradedResources!==db.letterResources;db.letterResources=upgradedResources;
 for(const task of Object.values(db.tasks)){
@@ -100,11 +112,27 @@ const server=http.createServer(async(req,res)=>{try{
  const host=req.headers.host||'',origin=req.headers.origin;
  if(!new Set([`127.0.0.1:${port}`,`localhost:${port}`]).has(host)){json(res,403,{error:{code:'HOST_DENIED',message:'仅允许本机访问'}});return}
  if(origin&&!allowed.has(origin)&&origin!==`http://${host}`){json(res,403,{error:{code:'ORIGIN_DENIED',message:'来源未加入 TX_ALLOWED_ORIGINS'}});return}
- if(origin){res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Content-Type')}
+ if(origin){res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');res.setHeader('Access-Control-Allow-Methods','GET, POST, PATCH, DELETE, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Content-Type')}
  if(req.method==='OPTIONS'){res.writeHead(204);res.end();return}
  const url=new URL(req.url,'http://localhost'),p=url.pathname;
+ if (['/internal/report-usage/begin','/internal/report-usage/finish'].includes(p) && req.method === 'POST') {
+  if (!process.env.RRA_INTERNAL_TOKEN || req.headers.authorization !== 'Bearer '+process.env.RRA_INTERNAL_TOKEN) {
+   json(res,403,{error:{message:'无权登记用量'}});return;
+  }
+  const b=await body(req);
+  if (p.endsWith('/begin')) {
+   const id=await usage.begin({baseUrl:b.base,model:b.model},b.account,{source:b.source,taskId:b.taskId});
+   json(res,201,{id});return;
+  }
+  await usage.finish(b.id,b);json(res,200,{ok:true});return;
+ }
+ const access=await authorizeRequest(accounts,req,res,p,json,body);
+ if(access.handled)return;
+ if(req.method==='GET'&&p==='/api/v1/usage'){
+  json(res,200,await usage.report(access.user,url.searchParams.get('accountId')));return;
+ }
  if(req.method==='GET'&&p==='/api/v1/storage'){json(res,200,await databaseStatus(repository));return}
- if(req.method==='GET'&&p==='/api/v1/projects'){json(res,200,{engine:repository.engine,records:projects?await projects.list():[]});return}
+ if(req.method==='GET'&&p==='/api/v1/projects'){json(res,200,{engine:repository.pool?'postgresql':'embedded-postgresql',records:projects?await projects.list():[]});return}
  if(req.method==='GET'&&p==='/api/v1/tasks'){
   const id=url.searchParams.get('projectId'),version=url.searchParams.get('version');
   json(res,200,{tasks:Object.values(db.tasks).filter(t=>t.schemaVersion==='letters-v2'&&(!id||t.projectId===id)&&(!version||t.projectVersion===version)).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))});return;
@@ -118,6 +146,7 @@ const server=http.createServer(async(req,res)=>{try{
  if(req.method==='GET'&&fileMatch){const f=db.files[fileMatch[1]];if(!f){json(res,404,{error:{message:'导出文件不存在'}});return}const content=await fs.readFile(f.path);res.writeHead(200,{'Content-Type':f.name.endsWith('.zip')?'application/zip':f.name.endsWith('.xlsx')?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'application/vnd.openxmlformats-officedocument.wordprocessingml.document','Content-Disposition':`attachment; filename*=UTF-8''${encodeURIComponent(f.name)}`,'Cache-Control':'no-store'});res.end(content);return}
  if(req.method!=='POST'){json(res,404,{error:{message:'这是后端服务，请在 http://127.0.0.1:5174 打开前端'}});return}
  if(!req.headers['content-type']?.startsWith('application/json'))throw new Error('请使用 application/json');const b=await body(req);
+ checkWorkspaceWrite(access.user,p,b);
  if(p==='/api/v1/projects'){if(!projects)throw new Error('工程数据库未启用，请配置PostgreSQL');json(res,200,b.action==='reset'?await projects.reset(b):await projects.save(b));return}
  if(p==='/api/v1/knowledge'){
   let result;
@@ -135,7 +164,7 @@ const server=http.createServer(async(req,res)=>{try{
  if(p==='/api/v1/letter-resources'){if(b.action==='recommend'){json(res,200,recommendRecipients(db.letterResources,b.lettersInput));return}db.letterResources=updateLetterResources(db.letterResources,b);await save();await knowledge.invalidateTemplates(db.letterResources.templates);json(res,200,db.letterResources);return}
  if(p==='/api/v1/model-config'){json(res,200,await model.update(b));return}
  if(p==='/api/v1/letter-input/parse'){json(res,200,await readLetterWorkbook(root,b));return}
- if(p==='/api/v1/model-test'){const r=await chatJSON(model.get(),[{role:'system',content:'仅输出JSON对象。'},{role:'user',content:'返回 {"ok":true}，用于连通性检查，不生成其他内容。'}],{timeout:180000});if(r.output.ok!==true)throw new Error('已收到模型响应，但 JSON 格式检查未通过');json(res,200,{ok:true,model:r.model,durationMs:r.durationMs,stream:r.stream,thinkingMode:r.thinkingMode,usage:r.usage});return}
+ if(p==='/api/v1/model-test'){const r=await chatJSON(usage.tracked(model.get(),access.user,{source:"model-test"}),[{role:'system',content:'仅输出JSON对象。'},{role:'user',content:'返回 {"ok":true}，用于连通性检查，不生成其他内容。'}],{timeout:180000});if(r.output.ok!==true)throw new Error('已收到模型响应，但 JSON 格式检查未通过');json(res,200,{ok:true,model:r.model,durationMs:r.durationMs,stream:r.stream,thinkingMode:r.thinkingMode,usage:r.usage});return}
  if(p==='/api/v1/assets'){
   const name=path.basename(String(b.name||'')),extension=path.extname(name).toLowerCase();if(!['.pdf','.docx','.doc','.xlsx','.xls','.csv','.txt','.png','.jpg','.jpeg','.dwg','.dxf'].includes(extension))throw new Error('附件类型不支持');
   if(typeof b.base64!=='string'||!/^[A-Za-z0-9+/]*={0,2}$/.test(b.base64))throw new Error('附件编码无效');const bytes=Buffer.from(b.base64,'base64');if(!bytes.length||bytes.length>10*1024*1024)throw new Error('单个附件须为 1 字节至 10MB');
@@ -150,14 +179,14 @@ const server=http.createServer(async(req,res)=>{try{
   const ctx=db.contexts[b.contextId];if(!ctx)throw new Error('工程上下文不存在');
   if(b.agentType!=='letters')throw new Error('本服务只处理协议征询函任务');
   const simulation=b.options?.simulation===true;
-  const snapshot=model.get(),mode=simulation?'llm':b.options?.mode||((snapshot.apiKey||snapshot.model)?'llm':'template');
+  let snapshot=model.get();const mode=simulation?'llm':b.options?.mode||((snapshot.apiKey||snapshot.model)?'llm':'template');
   if(!['llm','template'].includes(mode))throw new Error('生成模式须为 llm 或 template');
   if(mode==='llm'&&(!snapshot.apiKey||!snapshot.model))throw new Error('请先在“设置 → 大模型配置”填写模型名称和 API Key');
   b.options={...b.options,mode};
    if(!b.options.lettersInput){const route=ctx.context.routes.find(r=>r.id===b.routeIds?.[0]);if(!route)throw new Error('请选择有效路径');b.options.lettersInput=createLettersInput(ctx.context,route)}
    b.options.templateCatalog=db.letterResources.templates.map(({history,...t})=>structuredClone(t));b.options.validationResources=db.letterResources;
    const task=createLettersTask(ctx.context,b,await assetsOnDisk());for(const l of task.result.letters)l.routeId=task.routeIds[0];
-  task.contextId=b.contextId;if(mode==='llm')task.modelConfig=modelConfigSnapshot(snapshot);
+  snapshot=usage.tracked(snapshot,access.user,{source:simulation?'letter-simulation':'letter-generation',taskId:task.id});task.contextId=b.contextId;if(mode==='llm')task.modelConfig=modelConfigSnapshot(snapshot);
   if(simulation){task.simulation={kind:'fictional-test',stage:'准备中',agreementIds:task.result.letters.flatMap(l=>l.agreementIds),confirmations:[]};task.status='running';task.startedAt=new Date().toISOString();task.progress='正在准备模拟流程';for(const l of task.result.letters){l.status='pending';l.bodyBlocks=[];l.text='等待模拟资料补全';l.simulation=true;}task.steps=[{name:'大模型补齐模拟资料'},{name:'创建模拟附件并检查'},{name:'大模型起草并检查'},{name:'自动模拟确认'},{name:'导出 Word / ZIP'}];}
   db.tasks[task.id]=task;await save();json(res,201,task);
   if(task.status==='running'){
@@ -179,5 +208,5 @@ const server=http.createServer(async(req,res)=>{try{
   await save();json(res,200,task);return;
  }
  json(res,404,{error:{message:'接口不存在'}});
-}catch(e){if(!res.headersSent)json(res,e.status||400,{error:{code:'VALIDATION_ERROR',message:e.message}});else res.end()}});
+}catch(e){if(!res.headersSent)json(res,e.status||400,{error:{code:e.publicCode||'VALIDATION_ERROR',message:e.message}});else res.end()}});
 server.listen(port,'127.0.0.1',()=>process.stdout.write(`输电智能体后端：http://127.0.0.1:${port}\n协议征询函已接入模板生成、大模型、人工复核和 Word 导出\n`));

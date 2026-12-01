@@ -120,15 +120,19 @@ def model_call(config, messages):
         try:
             max_attempts = int(config.get('max_retries', 2))+1
             for attempt in range(max_attempts):
+                from .workspace_session import begin_attempt, finish_attempt
+                receipt_id = begin_attempt(config)
                 event['attempts'] += 1
                 try:
                     response = requests.post(endpoint, headers={'Authorization':'Bearer '+key},
                                              json=payload, timeout=config.get('timeout_s',180))
                 except requests.RequestException as exc:
+                    finish_attempt(receipt_id,None)
                     event['transport_error'] = type(exc).__name__
                     if attempt+1 < max_attempts:
                         time.sleep(min(8, 2**attempt)); continue
                     raise RuntimeError('模型传输失败：'+type(exc).__name__) from None
+                finish_attempt(receipt_id,response)
                 event['http_status'] = response.status_code
                 if response.status_code in (400,422) and 'response_format' in payload and attempt+1 < max_attempts:
                     payload.pop('response_format')

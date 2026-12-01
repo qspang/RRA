@@ -55,6 +55,57 @@ def font(run, name=BODY_FONT, size=16, bold=False):
             props.remove(child)
 
 
+REQUEST_START = re.compile(r'^(?:现向|现就|现请|拟向|请|恳请|烦请|敬请|望)')
+TABLE_END = re.compile(r'(?:如下表|见下表)[：:。]?$')
+TABLE_REFERENCE = re.compile(r'[，。；]?(?:各档位置和技术条件|各档跨越参数|具体跨越参数)(?:详)?见(?:专项|公路跨越|河道与航道跨越)?(?:技术)?(?:参数表|明细表)[。.]?$')
+TABLE_SUMMARY = re.compile(r'本次相关技术资料如下[：:]\s*(本次涉及\d+处跨越)，逐项参数见(.+)。')
+
+
+def body_paragraphs(blocks):
+    return [p.strip() for block in blocks for p in re.split(r'(?:\r?\n[ \t]*){2,}', block) if p.strip()]
+
+
+def letter_body_sections(letter):
+    """Place a crossing table between the path account and the request, as in the source letter."""
+    paragraphs = body_paragraphs(letter['bodyBlocks'])
+    tables = letter['tables']
+    if letter.get('type') not in ('highway', 'water') or not tables:
+        return paragraphs, []
+
+    tokens = letter.get('tokens') or {}
+    request = body_paragraphs([tokens.get('requestItems') or ''])
+    request_start = next((i for i, p in enumerate(request) if REQUEST_START.match(p)), None)
+    exact = request[request_start] if request_start is not None else None
+    split = next((i for i, p in enumerate(paragraphs)
+                  if i and exact and (p == exact or p.endswith('：' + exact))), None)
+    if split is None:
+        split = next((i for i, p in enumerate(paragraphs) if i and REQUEST_START.match(p)), None)
+    if split is None:
+        return paragraphs, []
+
+    before, after = paragraphs[:split], paragraphs[split:]
+    table_titles = {t['title'] for t in tables}
+    crossing_count = None
+    for i, paragraph in enumerate(before):
+        summary = TABLE_SUMMARY.fullmatch(paragraph)
+        if summary and summary[2] in table_titles:
+            crossing_count = summary[1]
+            del before[i]
+            break
+    if not before:
+        return paragraphs, []
+
+    route = (tokens.get('routeSummary') or '').strip()
+    if route and len(before) >= 2 and request_start == 1 and before[-1] == request[0] and before[-2].endswith(route):
+        separator = '' if before[-2].endswith(('。', '！', '？', '；', '：')) else '。'
+        before[-2:] = [before[-2] + separator + before[-1]]
+    if not TABLE_END.search(before[-1]):
+        lead = TABLE_REFERENCE.sub('', before[-1]).rstrip('。；;，,：:')
+        suffix = f'。{crossing_count}，具体如下表：' if crossing_count and not lead.endswith('跨越') else '，具体如下表：'
+        before[-1] = lead + suffix
+    return before, after
+
+
 def make_doc(letter, target):
     # All outgoing consultation letters follow the user-selected plain DOC.
     # Red-headed reply PDFs are incoming originals, not outgoing DOCX templates.
@@ -118,15 +169,20 @@ def make_doc(letter, target):
         p.paragraph_format.keep_with_next = True
     p = paragraph(letter['unit'] + '：', 'recipient')
     p.paragraph_format.keep_with_next = True
-    for text in letter['bodyBlocks']:
+    before_tables, after_tables = letter_body_sections(letter)
+    for text in before_tables:
         paragraph(text)
 
     printable_cm = (d.sections[0].page_width - d.sections[0].left_margin - d.sections[0].right_margin) / Cm(1)
     for t in letter['tables']:
-        caption = paragraph(t['title'], 'caption')
-        caption.paragraph_format.keep_with_next = True
-        caption.paragraph_format.space_before = Pt(8)
-        caption.paragraph_format.space_after = Pt(4)
+        if not after_tables or len(letter['tables']) > 1:
+            caption = paragraph(t['title'], 'caption')
+            caption.paragraph_format.keep_with_next = True
+            caption.paragraph_format.space_before = Pt(8)
+            caption.paragraph_format.space_after = Pt(4)
+        else:
+            # Keep the introductory paragraph with the table header.
+            d.paragraphs[-1].paragraph_format.keep_with_next = True
         count = len(t['headers'])
         table = d.add_table(rows=1, cols=count)
         table.autofit = False
@@ -169,6 +225,9 @@ def make_doc(letter, target):
                     for run in p.runs:
                         font(run, '宋体', 12)
             row._tr.get_or_add_trPr().append(OxmlElement('w:cantSplit'))
+
+    for text in after_tables:
+        paragraph(text)
 
     closing = []
     if letter['attachments']:

@@ -91,7 +91,7 @@ def test_service_queue_cancel_validation_and_download_sandbox(tmp_path,monkeypat
     config={'output_dir':str(seed),'start':[0,0],'end':[100,0],'schemes':[{'id':'n'},{'id':'s'}],
             'agents':{},'llm':{},'vlm':{}}
     write_json(tmp_path/'config.json',config)
-    app=create_app(tmp_path/'config.json',tmp_path/'jobs');manager=app.extensions['reports']
+    app=create_app(tmp_path/'config.json',tmp_path/'jobs',authenticated=False);manager=app.extensions['reports']
     monkeypatch.setattr(manager.pool,'submit',lambda *a:None)
     client=app.test_client()
     assert client.post('/api/reports',json={'start':[1]}).status_code==400

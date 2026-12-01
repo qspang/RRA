@@ -74,7 +74,7 @@ test('模型校验、生成预览和人工编辑均拦截新增多方案表述',
  const t=task(),l=t.result.letters[0];
  l.retrieval={sources:[{content:'请核对线路路径范围。'},{content:'建议优先采用中方案。'}]};
  const request=JSON.parse(letterMessages(l)[1].content);
- assert.deepEqual(request.retrievedReferences,[{content:'请核对线路路径范围。'}]);
+ assert.equal(request.retrievedReferences.length,1);assert.match(request.retrievedReferences[0].content,/核对/);assert.doesNotMatch(JSON.stringify(request),/建议优先采用中方案/);
  const bodyBlocks=['{{projectOverview}}','{{routeSummary}}','建议优先采用中方案。','{{requestItems}}'];
  assert.equal(previewLetterBody(l,JSON.stringify({bodyBlocks})),'');
  assert.throws(()=>applyModel(l,{bodyBlocks}),/未经授权的方案表述/);

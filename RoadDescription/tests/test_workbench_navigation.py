@@ -48,7 +48,7 @@ def test_navigate_back_to_same_job_chapter_and_draft(tmp_path):
         if not Path(binary).exists():
             pytest.skip('需要 Chrome 或 Playwright Chromium')
         browser = pw.chromium.launch(executable_path=binary)
-        server = make_server('127.0.0.1',0,create_app(config,jobs),threaded=True)
+        server = make_server('127.0.0.1',0,create_app(config,jobs,authenticated=False),threaded=True)
         thread = threading.Thread(target=server.serve_forever,daemon=True)
         thread.start()
         try:

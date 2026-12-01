@@ -42,7 +42,8 @@ function projectBar(generationActions=''){
  if(usesAgentSample()){const p=agentSample.context.project;return `<section class="panel agent-sample-context"><div><span class="project-manager-label">样例工程</span><strong>${esc(p.name)}</strong><span class="tag">${esc(p.voltage)}</span></div></section>`;}
  const p=context.project;
  const manage=page==='letters'?`<button type="button" data-action="manage-projects" aria-haspopup="dialog">${icon('folder')}工程管理</button>`:'';
- return `<section class="panel project-manager" aria-label="当前工程"><div class="project-manager-info"><span class="project-manager-label">当前工程</span><div class="project-manager-name">${p.id?`<button class="project-name-button" data-action="project" title="查看工程信息">${icon('folder')}<strong>${esc(p.name)}</strong></button>`:'<strong class="muted">尚未选择工程</strong>'}</div></div><div class="project-manager-tools">${manage}${p.id?'<small id="database-save-state" class="muted"></small>':''}${generationActions?`<div class="actions letter-generation-actions">${generationActions}</div>`:''}</div></section>`;
+ const projectActions=manage+(generationActions?`<div class="actions letter-generation-actions">${generationActions}</div>`:'');
+ return `<section class="panel project-manager" aria-label="当前工程"><div class="project-manager-info"><span class="project-manager-label">当前工程</span><div class="project-manager-name">${p.id?`<button class="project-name-button" data-action="project" title="查看工程信息">${icon('folder')}<strong>${esc(p.name)}</strong></button>`:'<strong class="muted">尚未选择工程</strong>'}</div></div>${projectActions?`<div class="project-manager-tools">${projectActions}</div>`:''}</section>`;
 }
 function pageHead(title,sub,buttons=''){return `<div class="pagehead"><div><h1>${title}</h1><div class="subtitle">${sub}</div></div><div class="actions">${buttons}</div></div>`}
 function runButton(type){
@@ -352,7 +353,7 @@ async function saveWorkspace(){queueWorkspace();await databaseSync?.flush();}
 async function loadDatabaseWorkspace(){
  if(config.mode==='demo')return;
  try{
-  databaseSync=createDatabaseSync({request,storage:localStorage,onStatus:status=>{const label=document.querySelector('#database-save-state');if(label)label.textContent=({saving:'正在保存',saved:'已保存到数据库',error:'数据库保存失败',local:'本机文件模式'})[status]||''},onError:error=>toast(error.message)});
+  databaseSync=createDatabaseSync({request,storage:localStorage,onError:error=>toast(error.message)});
   const activeKey=projectKey(context),records=await databaseSync.load(projectRecords(projects,deletedProjects,localStorage));
   if(!records)return;
   projects=records.filter(r=>!r.hidden&&!r.deleted).map(r=>r.entry);deletedProjects=records.filter(r=>!r.hidden&&r.deleted).map(r=>r.entry);

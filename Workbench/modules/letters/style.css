@@ -67,8 +67,9 @@
 .letter-crossing-row{margin:12px 0;padding:14px;border:1px solid #dce7df;border-radius:9px;background:#fafcfb}.letter-crossing-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}.letter-crossing-row .field-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.letter-crossing-row .field{min-width:0;margin:0}@media(max-width:520px){.letter-crossing-row .field-row{grid-template-columns:1fr}}
 
 .letter-material-group{margin:16px 0}.letter-material-group>b{font-size:13px}.letter-material-group li{margin:12px 0;line-height:1.7}.letter-material-group li small{display:block;color:#78867d;font-size:12px;margin-top:4px;line-height:1.7}
-.letter-input-actions{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
-.letter-input-actions>button{flex:0 0 auto;white-space:nowrap;font-size:11px;padding:6px 7px}
+.letter-input-actions{display:flex;flex-wrap:wrap;gap:8px 14px;margin:0 0 14px}
+.letter-action-group{display:flex;flex-wrap:wrap;gap:6px}
+.letter-action-group>button{flex:0 0 auto;white-space:nowrap}
 .letter-table-scroll{max-height:52vh;overflow:auto;border:1px solid #dce4df;border-radius:8px;margin:16px 0}
 .letter-input-table{width:100%;min-width:800px;border-collapse:collapse;font-size:12px;table-layout:fixed}
 .letter-input-table th{position:sticky;top:0;z-index:1;background:#eef4f0;color:#344b3d;text-align:left;padding:10px 12px}
@@ -133,9 +134,9 @@
 .letter-workspace .bodypad {padding:clamp(16px, 1.6vw, 26px);overflow-wrap:anywhere}
 .letter-workspace .bodypad>p:first-child {margin-top:0}
 .letter-workspace .bodypad>p:last-child {margin-bottom:0}
-.letter-workspace .small, .letter-input-actions>button,
+.letter-workspace .small,
 .letter-search-field>input, .letter-search-field>button {font-size:14px}
-.letter-input-actions>button {padding:7px 10px;min-height:36px}
+.letter-action-group>button {padding:7px 10px;min-height:36px}
 .letter-workspace .muted, .letter-agreement small, .letter-search-status, .letter-status {
   font-size:14px;
   color:#566c5e;

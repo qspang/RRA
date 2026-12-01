@@ -130,6 +130,9 @@ def test_shared_session_and_project_lifecycle(tmp_path, monkeypatch):
                 pw.expect(page.get_by_role('button', name='确认清单', exact=True)).to_have_count(0)
                 pw.expect(page.get_by_role('button', name='下载输入 JSON', exact=True)).to_have_count(0)
                 pw.expect(page.get_by_text('支持一般、接地极、河道、公路', exact=False)).to_have_count(0)
+                add_actions = page.get_by_role('group', name='新增协议事项')
+                pw.expect(add_actions.get_by_role('button', name='从路径报告导入', exact=True)).to_be_visible()
+                pw.expect(add_actions.get_by_role('button', name='手动新增', exact=True)).to_be_visible()
         # GIS -> current project report -> directory preview -> confirmed draft matters.
         stored = page.evaluate("Object.keys(localStorage).filter(k=>k.includes('tx-letters-v2-')).map(k=>JSON.parse(localStorage[k]))")
         letter_input = next(item['input'] for item in stored if item.get('input',{}).get('project',{}).get('name')=='测试线路甲')
@@ -157,14 +160,27 @@ def test_shared_session_and_project_lifecycle(tmp_path, monkeypatch):
         imported=next(a for item in stored for a in item.get('input',{}).get('agreements',[]) if a.get('recipientEvidence',{}).get('sourceJob')==jid)
         assert imported['unit']=='' and imported['scope']=='K1.234'
         assert imported['recipientEvidence']['spatialReviewedBy']=='浏览器核验人员'
-        page.get_by_role('button', name='批量编辑', exact=True).click()
+        page.reload()
+        project_toolbar = page.get_by_role('region', name='当前工程').locator('.project-manager-tools')
+        pw.expect(project_toolbar.locator(':scope > *')).to_have_count(2)
+        agreement_checkbox = page.locator(f'#letter-agreement-{imported["id"]}').get_by_role('checkbox')
+        pw.expect(agreement_checkbox).to_be_checked()
+        for checked in (False, True):
+            with page.expect_response(lambda r: r.url.endswith('/api/v1/projects') and
+                                      r.request.method == 'POST' and r.ok):
+                agreement_checkbox.set_checked(checked)
+            pw.expect(project_toolbar.locator(':scope > *')).to_have_count(2)
+            pw.expect(project_toolbar.get_by_text('已保存到数据库', exact=True)).to_have_count(0)
+        batch_actions = page.get_by_role('group', name='批量处理协议清单')
+        with page.expect_download() as toolbar_download:
+            batch_actions.get_by_role('button', name='批量导出 JSON', exact=True).click()
+        toolbar_json = json.loads(toolbar_download.value.path().read_text(encoding='utf-8'))
+        assert toolbar_json['project']['id'] == project['id']
+        assert imported in toolbar_json['agreements']
+        batch_actions.get_by_role('button', name='批量编辑', exact=True).click()
         batch_edit = page.get_by_role('dialog', name='批量编辑协议清单')
-        with page.expect_download() as download:
-            batch_edit.get_by_role('button', name='下载输入 JSON', exact=True).click()
-        exported = json.loads(download.value.path().read_text(encoding='utf-8'))
-        assert exported['project']['id'] == project['id']
-        assert imported in exported['agreements']
         pw.expect(batch_edit).to_be_visible()
+        pw.expect(batch_edit.locator('.modal-footer button')).to_have_text(['保存清单', '取消'])
         page.keyboard.press('Escape')
         assert page.request.get(base+'/api/v1/letter-resources').json()==resources
         page.locator('[data-op=import-report]').click()

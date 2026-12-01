@@ -201,7 +201,10 @@ export function renderLetters(e){
    connectionNotice: t?.status==='running'&&watcherErrors.has(t.id)?'<div class="notice" role="status">任务状态连接暂时中断，正在自动重试。</div>':'',
    agreementCount: input.agreements.length,
    simulationHelp: t?.simulation?'<p class="muted">下方展示模拟副本中的单位，点击“返回真实资料”恢复编辑。</p>':'',
-   inputActions: t?.simulation?'':`<div class="letter-input-actions">${button('import-report','从路径报告导入','small',disabled)}${button('add','＋ 新增','small',disabled)}${button('edit-table','批量编辑','small',disabled)}</div>`,
+   inputActions: t?.simulation?'':`<div class="letter-input-actions">
+     <div class="letter-action-group" role="group" aria-label="新增协议事项">${button('import-report','从路径报告导入','small',disabled)}${button('add','手动新增','small',disabled)}</div>
+     <div class="letter-action-group" role="group" aria-label="批量处理协议清单">${button('edit-table','批量编辑','small',disabled)}${button('download-input','批量导出 JSON','small',!input.project.id?'disabled':'')}</div>
+   </div>`,
    searchQuery: esc(agreementQuery),
    clearHidden: agreementQuery?'':'hidden',
    searchSummary: esc(searchSummary(rankedAgreements,agreementQuery)),

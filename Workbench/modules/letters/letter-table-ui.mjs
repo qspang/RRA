@@ -112,7 +112,7 @@ function previewImport(env, parsed, api, apply) {
 }
 export function editLetterTable(env, current, apply) {
   let rows = structuredClone(current.agreements);
-  env.modal('批量编辑协议清单', '<p>直接修改单元格，也可新增或删除行；点击“保存清单”后生效。</p><div class="actions"><button id="letter-table-add" type="button">＋ 新增一行</button></div><div id="letter-table-grid" class="letter-table-scroll"></div><div id="letter-table-error" class="error-msg" role="alert"></div>', '<button type="button" data-action="letter-ui" data-op="download-input">下载输入 JSON</button><button data-action="close">取消</button><button class="primary" id="letter-table-save">保存清单</button>', true);
+  env.modal('批量编辑协议清单', '<p>直接修改单元格，也可新增或删除行；点击“保存清单”后生效。</p><div class="actions"><button id="letter-table-add" type="button">＋ 新增一行</button></div><div id="letter-table-grid" class="letter-table-scroll"></div><div id="letter-table-error" class="error-msg" role="alert"></div>', '<button class="primary" id="letter-table-save">保存清单</button><button data-action="close">取消</button>', true);
   const options = (items, value) => items.map(([v,label])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(label)}</option>`).join('');
   const choices = {
     type: LETTER_TEMPLATES.map(t=>[t.id,t.name]),

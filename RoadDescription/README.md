@@ -2,6 +2,8 @@
 
 读取路径规划结果和底层 GIS 地物，生成路径描述、路径方案比选及合规分析 Word/PDF。三个 Agent 独立放在 `report_agents/` 的子目录中，通过注册表装配；`road_description/` 提供规划接口、地图取证、事实提取、模型调用和文档生成能力。
 
+新同事从仓库根目录的[三人协同开发指南](../README.md#三人协同开发)开始，里面列有任务分工、分支命名、PR 流程和换机交接要求。本机工作目录、历次合并及验证结果见[提交历史与工程交接记录](changesummary.txt)。
+
 **当前个人负责的章节仅为 3.3.1、3.3.2。** 比选、合规插件保留为可选能力，不扩大个人交付范围。
 
 | Agent | 独立目录 | 章节与职责 |
@@ -31,11 +33,13 @@
 
 ## KML 工作台：从克隆到第一次出报告
 
-**已有部署**可在包含 `RoadDescription/` 的目录直接启动。本机该目录为 `/home/ubnutu/sysu/opt_vv`。
+**已有部署**可从本机的 `/home/ubnutu/sysu/opt_vv` 同时启动报告工作台、征询函前端和征询函 API。新机器使用联合入口前，还需按[征询函部署说明](../ConsultationLetters/README.md)安装该模块依赖。
 
 ```bash
-bash RoadDescription/run.sh 11079
+bash RRA/RoadDescription/run_all.sh 11079
 ```
+
+若终端已在仓库根目录，命令为 `bash RoadDescription/run_all.sh 11079`。仅开发三个报告智能体时，从仓库根目录运行 `bash RoadDescription/run.sh 11079` 即可。
 
 打开 `http://127.0.0.1:11079/workbench/#description`。同一端口的 `/` 根页面提供坐标任务表单，`/workbench/#comparison` 与 `/workbench/#compliance` 分别进入比选与合规页。
 
@@ -54,7 +58,7 @@ cp -n .env.example .env
 
 1. 按[工程数据放置清单](roaddata/README.md)放齐预处理包、DEM、行政区、补充地物及参考 PDF。另向工程维护方领取**同一工程的两份地图快照**，按公开模板放在 `outputs/kml_seed/map.json` 和 `outputs/kml_seed/map.raw.json.gz`。如果使用已有配置，以其中 `output_dir` 指向的目录为准。
 2. 安装 LibreOffice，让 `soffice` 可执行，或按 `tools/prepare_office.py` 准备本地渲染环境。公开 KML 模板默认 `use_satellite: false`，按本地地物绘制矢量专题图。若改为 `true`，浏览器卫星底图模式还依赖可访问的规划地图页面、底图授权和本机 Chrome，当前适配器使用 `/usr/bin/google-chrome`。
-3. 编辑 **`configs/config.dapu-kml.json`** 的 `llm` 和 `vlm`，填写兼容服务的 `api_base`、`model_id` 并启用 `enabled`。将凭据放入本地 `.env` 的 `ROAD_LLM_API_KEY` 和 `ROAD_VLM_API_KEY`，或设置同名环境变量。工作台的「智能审校」也使用这里的 LLM。
+3. 编辑 **`configs/config.dapu-kml.json`** 的 `llm` 和 `vlm`，填写兼容服务的 `api_base`、`model_id` 并启用 `enabled`。将凭据放入本地 `.env` 的 `ROAD_LLM_API_KEY` 和 `ROAD_VLM_API_KEY`，或设置同名环境变量。工作台的「智能审校」及文字问答使用这里的 LLM，选图提问使用 VLM。
 4. 仍在 `RRA/RoadDescription` 下，执行以下命令。深度预检检查 GIS 图层、两份 KML 地图快照和已配置的案例章节配图。
 
 ```bash
@@ -572,7 +576,7 @@ python tools/measure_report_run.py --config configs/config.local.resolved.json
 
 ## 发布范围
 
-参见 [待推送审阅清单](docs/PUBLISH_REVIEW.md) 和 [逐文件清单](docs/PUBLISH_FILES.txt)。仅准备 `RoadDescription/` 子目录内容；不包含 `opt_v56`、道路施工系统或原始 GIS。发布只更新此子目录，实际提交与推送状态以 Git 历史为准。
+参见 [待推送审阅清单](docs/PUBLISH_REVIEW.md) 和 [逐文件清单](docs/PUBLISH_FILES.txt)。这两份清单记录报告模块的发布范围。跨模块改动在同一个 RRA 仓库中按文件提交。规划系统和原始 GIS 单独交接。
 
 本地旧说明、过程记录、表格及不再被脚本引用的配置已移入忽略的 `local_archive/`，迁移哈希记录见该目录的 `整理记录.json`。运行配置和历史工具引用的配置已统一移入 `configs/` 并忽略，代码与命令已同步；旧输出保留原路径，避免破坏证据引用。不得把本地归档整体加入 Git。
 
@@ -604,3 +608,22 @@ python tools/measure_report_run.py --config configs/config.local.resolved.json
 服务启动时在终端打印 `[配置提示]`，每个任务也在自己的 `output/workflow.log` 打印所用配置。提示会列出未启用的模型、缺失的 API 地址、模型 ID、凭据变量名以及缺失的 KML 地图快照。密钥留空或用星号遮挡时，服务可启动，正文可使用模板。启用卫星图时，在 **opt_v56 进程环境**中配置 `TIANDITU_TK`；有缓存时可直接使用瓦片，在线取图失败则打印提示并使用矢量底图。
 
 公开 KML 模板将 `llm.max_concurrency` 和 `vlm.max_concurrency` 都设为 10。完整任务会审阅描述、比选、两份合规分册和合册的每一页，渲染后还需要等模型返回。日常只想先看成稿时，可在本地配置设 `quality_review.vision: false`，保留正文模型和文本审校，跳过逐页图片审阅。正式逐页验收再开启。
+
+### 初设说明书的路径描述与比选写法
+
+三个公开配置默认使用 `report_style: "reference"`。3.3.1、3.3.2 按出线、主要转向、跨越对象和接入点组织走向，村名用于定位路线转折；末段汇总长度、曲折系数、县区、已量得的高程和风冰区。相同敏感对象按中心线里程区间取并集，分开统计段数及累计长度。与同名线路平行的区段按相同口径汇总。逐次进出、逐村里程和原始 GIS 记录保留在任务的 `output/route_facts.json`。正文插图按所引用的事实对应到段落。
+
+比选先给两方案全长，再按主要跨越、生态、地形、风冰、交通、拆迁及协议并列表述。若有经确认且绑定当前线位的专项资料，可在 `agents.supplemental_file` 所指文件的 `schemes.<方案ID>.specialists` 中补充 `construction`（施工）、`maintenance`（运维）、`planning`（地方规划）、`retrofit`（迁改）、`environment`（环评）和 `investment`（概算）。每项沿用 `confirmed`、`source_file`、`text` 字段。无依据的事项列为待核，正式推荐仍需专业意见。
+
+改写模板用语可编辑 `templates/route_chapters.json`；地物归并及图文对应在 `road_description/chapter_template.py`。Word 样式仍由 `templates/route_description_v1.docx` 提供。
+
+
+### 在路径描述页提问和审校
+
+打开已生成任务的「路径描述」，选 3.3.1 或 3.3.2。「问本节内容或图件」默认读取本节已保存的正文、表格和图注；选择具体图件后，会把该图连同本节资料发给视觉模型。答复显示模型名称，可展开引用依据。问答按次处理，当前选择的章节和图片决定本次上下文。
+
+需要改报告时，点「编辑此段」或「智能审校」，输入修改意见，核对建议后点「采用到编辑框」和「保存审校稿」。保存后可以直接下载本分册的审校 Word、PDF。若合册已生成，在路径描述页点击「生成审校合册」，将本任务已保存的 3.3.1、3.3.2 段落汇入一份新的合册。系统按同一章节内的原文核对段落，重新排版并核对目录页码。可在任务总览预览或下载审校合册，原稿仍可单独下载。再次修改分册后需重新生成审校合册。
+
+从任务总览可直接阅读各分册，工作台地址会保留任务 ID。阅读 3.3.1、3.3.2 时，可在分册与合册原稿的对应章节之间跳转。浏览器同一标签页会保留章节位置、最近一次本节问答以及编辑框中尚未保存的草稿。问答依据中若引用正文段落，点击「审校引用段落」可直接打开该段；引用图片时可打开原图。
+
+工作台任务下的 `revisions/assistant_calls.jsonl` 按次记录交互类型、模型配置名、耗时、状态和提供方返回的 token 用量。模型问题、段落正文和图片不会写入这份日志。报告生成阶段和逐页审阅的调用另见任务的 `output/model_calls.json`。

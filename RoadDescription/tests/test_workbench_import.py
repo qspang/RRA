@@ -48,7 +48,7 @@ def test_import_pair_stages_only_its_own_evidence(tmp_path):
     queue.assert_called_once()
 
 
-def test_current_report_links_only_move_to_a_complete_delivery(tmp_path):
+def test_current_report_migrates_legacy_links_and_keeps_complete_regular_files(tmp_path):
     from road_description.report_files import GROUPS, publish_workbench_files
 
     jobs = tmp_path/'workbench_jobs'
@@ -61,11 +61,20 @@ def test_current_report_links_only_move_to_a_complete_delivery(tmp_path):
             for ext in ('.docx', '.pdf'):
                 path = job/'output'/(stem+ext)
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.touch()
+                path.write_bytes((stem+ext).encode())
+    original = job/'output'/(GROUPS['assembly'][1][0]+'.pdf')
+    delivery = job/'成稿'
+    delivery.mkdir()
+    (delivery/'完整报告.pdf').symlink_to(original)
+    current = tmp_path/'最近成稿'
+    current.symlink_to(delivery, target_is_directory=True)
     assert publish_workbench_files(job)
     assert publish_workbench_files(job)
-    shortcut = tmp_path/'最近成稿'
-    assert len(list(shortcut.iterdir())) == 10
-    assert (shortcut/'完整报告.pdf').resolve().name.startswith('完整报告_')
+    for folder in (current, delivery):
+        assert not folder.is_symlink() and len(list(folder.iterdir())) == 10
+        assert all(p.is_file() and not p.is_symlink() for p in folder.iterdir())
+        assert (folder/'完整报告.pdf').read_bytes() == original.read_bytes()
+    original.write_bytes(b'')
+    assert not publish_workbench_files(job)
+    assert (current/'完整报告.pdf').stat().st_size > 0
     assert not publish_workbench_files(jobs/'incomplete')
-    assert shortcut.resolve() == job/'成稿'

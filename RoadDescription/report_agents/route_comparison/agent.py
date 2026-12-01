@@ -4,6 +4,7 @@ import math
 
 from shapely.geometry import LineString
 
+from road_description.chapter_template import county_lengths, illustrated_blocks, wording
 from road_description.figures import generate_figures
 from road_description.presentation import reference_style,major_event
 from road_description.narrative import compose
@@ -12,7 +13,7 @@ from . import __doc__ as description
 from ..common.gis import scheme_measurements, is_ecology
 from ..common.report import heading, prose, table, organise, render_document
 from ..common.supplement import survey, agreements
-from ..common.specialists import specialist, recommendation
+from ..common.specialists import COMPARISON_TOPICS, specialist, recommendation
 from road_description.materials import approved_materials
 from ..common.coverage import inventory, scope_text
 
@@ -55,10 +56,14 @@ class RouteComparisonAgent:
         out.mkdir(parents=True, exist_ok=True)
         facts = ctx.facts['schemes']
         measured = {f['id']: scheme_measurements(ctx, f) for f in facts}
+        for f in facts:
+            data = measured[f['id']]
+            f['design_profile'] = {'weather_zones': data['weather_zones'],
+                                   'elevation': {k:v for k,v in data['elevation'].items() if k != 'profile'}}
         demolition = {f['id']: survey(ctx, f['id'], 'demolition') for f in facts}
         letters = {f['id']: agreements(ctx, f['id']) for f in facts}
         analysis = {f['id']: ctx.schemes[f['id']]['analysis'] for f in facts}
-        specials = {f['id']:{key:specialist(ctx,f['id'],key) for key in ('terrain','traffic','military','mining')} for f in facts}
+        specials = {f['id']:{key:specialist(ctx,f['id'],key) for key in ('terrain','traffic','military','mining',*COMPARISON_TOPICS)} for f in facts}
         compact=reference_style(ctx.config)
         columns = ['项目']+[f['name'] for f in facts]+['依据与限制']
         matrix = []
@@ -96,8 +101,16 @@ class RouteComparisonAgent:
         check_status={'pass':'未检出冲突','partial':'资料不完整','review':'终端塔位置待核实','conflict':'存在需复核冲突','pending':'待核查'}
         add('现有图层约束核查', ['；'.join(check_names[k]+'：'+check_status[v['status']] for k,v in measured[f['id']]['rule_checks'].items()) for f in facts], '仅限已提供图层与塔位；不等于正式合规批准')
 
+        unconfirmed = []
+        for topic, title in COMPARISON_TOPICS.items():
+            values = [specials[f['id']][topic] for f in facts]
+            if any(v['status'] == 'confirmed_input' for v in values):
+                add(title, [v['text'] if v['status']=='confirmed_input' else '待核' for v in values], '依本方案已确认的专项资料')
+            else:
+                unconfirmed.append(title)
+
         if compact:
-            extra={'沿线高程起伏（辅助）','风冰区资料','山谷图示范围相交','建筑图斑筛查（辅助）','模型总成本/万元','杆塔数量/个','现有图层约束核查'}
+            extra={'沿线高程起伏（辅助）','山谷图示范围相交','建筑图斑筛查（辅助）','模型总成本/万元','杆塔数量/个','现有图层约束核查'}
             matrix=[row for row in matrix if row[0] not in extra]
         better_length = min(facts, key=lambda f: f['metrics']['length_m'])
         other = next(f for f in facts if f['id'] != better_length['id'])
@@ -126,7 +139,19 @@ class RouteComparisonAgent:
             observations.append('本次仅给出指标层面的优劣分析。综合推荐仍需结合各专题资料完整性及专业审查，当前保留待定。')
         if conflicts:
             observations.append('沿线GIS核查发现需结合专题资料复核的约束冲突。')
-        if compact:observations=[x for x in observations if not any(w in x for w in ('成本','计价','投资'))]
+        if compact:
+            a,b = facts
+            ca,cb = crossing_counts[a['id']],crossing_counts[b['id']]
+            differences = [f"{cat}分别为{ca.get(cat,0)}、{cb.get(cat,0)}次"
+                           for cat in sorted(ca.keys() | cb.keys()) if ca.get(cat,0) != cb.get(cat,0)]
+            if differences:
+                observations.insert(1, f"按{a['name']}、{b['name']}顺序比较，主要跨越次数有差异的类别中，"+'，'.join(differences)+'。')
+            eco_delta = measured[a['id']]['ecological_redline_length_m'] - measured[b['id']]['ecological_redline_length_m']
+            if abs(eco_delta) >= 1:
+                longer,shorter = (a,b) if eco_delta>0 else (b,a)
+                observations.insert(2, f"{longer['name']}穿越生态保护红线图示范围的长度比{shorter['name']}多约{abs(eco_delta)/1000:.3f}km。")
+            if unconfirmed:
+                observations.insert(-1, '尚缺可比专项资料的项目包括'+'、'.join(unconfirmed)+'。')
         narrative, mode = organise(ctx, 'route_comparison', observations)
 
         radius = float(ctx.options.get('factor_nearby_m', 1000))
@@ -157,16 +182,28 @@ class RouteComparisonAgent:
         if compact:
             names=list(dict.fromkeys(e['label'] for f in facts for e in measured[f['id']]['ecology']))
             blocks=[heading('3.3 路径方案比选'),
-                prose(f"本线路起于{ctx.config['start_name']}，止于{ctx.config['end_name']}，比较同一起终点的南、北两个路径方案。"),
-                prose('沿线主要影响因素包括高速公路、铁路、输电线路及河流'+('，生态敏感范围包括'+'、'.join(names) if names else '')+'，具体位置见下图。'),
+                prose(wording()['comparison_intro'].format(start=ctx.config['start_name'],end=ctx.config['end_name'],
+                      lengths='，'.join(f"{f['name']}长约{f['metrics']['length_m']/1000:.1f}km" for f in facts))),
+                prose('按图层核查，主要跨越包括'+'、'.join(dict.fromkeys(cat for counts in crossing_counts.values() for cat in counts))+'。' if any(crossing_counts.values()) else '现有图层未检出主要跨越。'),
+                *([prose('沿线及周边筛查范围内的生态敏感对象包括'+'、'.join(names)+'。')] if names else []),
                 prose('本册按北方案.kml、南方案.kml提供的候选线位量算，按起点至终点方向计里程。正式推荐方案待专业审查。' if ctx.config.get('route_source')=='kml' else '本次采用真实规划测试路线；正式站址、推荐方案及专题意见尚待确认。')]
         if all(f.get('administrative_profile') for f in facts):
             from road_description.administration import outline
-            blocks.append(table('南北方案沿线行政区域对照', ['方案','图示县区','图示乡镇','沿线村级区域（按首次经过排列）'],
-                [[f['name']] + [outline(f['administrative_profile'][level]) or '待核' for level in ('county','town','village')] for f in facts], [2,3,4,7]))
+            if compact:
+                blocks.append(table('南北方案沿线行政区域对照', ['方案','已识别县区及境内长度','沿线乡镇'],
+                    [[f['name'], county_lengths(f['counties']) or '境内长度待核', outline(f['administrative_profile']['town']) or '待核']
+                     for f in facts], [2,7,7]))
+            else:
+                blocks.append(table('南北方案沿线行政区域对照', ['方案','图示县区','图示乡镇','沿线村级区域（按首次经过排列）'],
+                    [[f['name']] + [outline(f['administrative_profile'][level]) or '待核' for level in ('county','town','village')] for f in facts], [2,3,4,7]))
         # Reuse the same drawing and description tools, without relying on the
         # description agent having previously rendered a Word document.
-        figures = generate_figures(ctx.catalog, ctx.facts, out/'figures')
+        if ctx.cache.get('route_maps'):
+            figures = list(ctx.cache['route_maps'])
+            for f in facts:
+                f['figure_ids'] = [im['id'] for im in figures if im.get('scheme_id') == f['id']]
+        else:
+            figures = generate_figures(ctx.catalog, ctx.facts, out/'figures')
         materials=approved_materials(ctx.config,ctx.root,ctx.facts,out,'comparison')
         figures.extend(materials)
         for fact in facts:
@@ -184,16 +221,16 @@ class RouteComparisonAgent:
         for i, (f,value) in enumerate(zip(facts,drafts)):
             descriptions[f['id']] = value
             blocks.append(heading(f"3.3.{i+1} {f['name']}路径"))
-            blocks.extend(prose(p['text'], p['fact_ids']) for p in value['paragraphs'])
-            blocks.append({'type':'figure_grid', 'images':[by_id[x] for x in f['figure_ids']],
-                           'caption':f"图3.3-{i+2} {f['name']}沿线情况（图源见各图及素材清单）"})
+            blocks.extend(illustrated_blocks(value['paragraphs'], [by_id[x] for x in f['figure_ids']],
+                                              f"图3.3-{i+2} {f['name']}沿线情况", compact))
         blocks += [heading('3.3.3 综合技术经济比较'),
-                   table('表3.3.3-1 路径方案综合比较表', columns[:3] if compact else columns, [r[:3] for r in matrix] if compact else matrix, [4,6,6] if compact else [3,3.7,3.7,5.6]), *narrative,
+                   table(wording()['comparison_table'], columns[:3] if compact else columns, [r[:3] for r in matrix] if compact else matrix, [4,6,6] if compact else [3,3.7,3.7,5.6]), *narrative,
                    prose('比较依据：各方案response.json、原始地物与规则哈希、DEM及人工确认资料的引用详见本Agent的result.json。')]
         document = render_document(ctx, out/'路径方案比选.docx', blocks, '路径方案比选', 17)
         with (out/'综合比较表.csv').open('w', encoding='utf-8-sig', newline='') as stream:
             writer = csv.writer(stream); writer.writerow(columns); writer.writerows(matrix)
-        gaps = []
+        gaps = [f['name']+'：'+label for f in facts for key,label in COMPARISON_TOPICS.items()
+                if specials[f['id']][key]['status'] != 'confirmed_input']
         for f in facts:
             for key,label in [('terrain','正式地形分类及比例'),('traffic','施工交通调查'),('military','军事设施专项核查'),('mining','矿权专题资料')]:
                 value=specials[f['id']][key]

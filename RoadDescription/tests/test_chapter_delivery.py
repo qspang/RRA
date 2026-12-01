@@ -79,3 +79,27 @@ def test_report_page_with_only_header_and_footer_is_empty():
     page.insert_text((70,120),'Report body')
     assert empty_body_pages(pdf)==[]
     pdf.close()
+
+
+def test_reference_deduplicates_disjoint_and_overlapping_intervals_without_bridging_gaps():
+    from road_description.chapter_template import reference_route
+    events = [dict(fact_id=f'e{i}', label='甲保护区', category='水源保护区', relation='traverse',
+                   start_m=a, end_m=b) for i,(a,b) in enumerate([(100,300),(250,400),(700,800)])]
+    parallel = [dict(fact_id=f'p{i}', label='乙线', has_official_name=True, start_m=a, end_m=b)
+                for i,(a,b) in enumerate([(0,300),(200,500),(800,900)])]
+    f = dict(name='北方案', events=events, physical_parallel=parallel, segments=[
+        dict(fact_id='s', start_m=0, direction='西南', length_m=1000, event_ids=[e['fact_id'] for e in events])])
+    values = reference_route(f,dict(start_name='起点',end_name='终点'))
+    text = ''.join(e['text'] for e in values)
+    assert text.count('甲保护区') == 1 and '共2段，累计约400米' in text
+    assert text.count('乙线') == 1 and '2段，合计约600米' in text
+    assert {e['fact_id'] for e in events+parallel} <= {k for entry in values for k in entry['fact_ids']}
+
+
+def test_reference_places_images_with_evidence_and_retains_unmatched_material():
+    from road_description.chapter_template import illustrated_blocks
+    paras = [dict(text='沿线走向。',fact_ids=['s']),dict(text='穿越保护范围。',fact_ids=['e'])]
+    imgs = [dict(id='map',fact_ids=['s']),dict(id='reserve',fact_ids=['e']),dict(id='site')]
+    blocks = illustrated_blocks(paras,imgs,'图3.3-2 北方案沿线情况', True)
+    assert [b['type'] for b in blocks] == ['paragraph','figure_grid','paragraph','figure_grid','figure_grid']
+    assert [img['id'] for b in blocks for img in b.get('images',[])] == ['map','reserve','site']

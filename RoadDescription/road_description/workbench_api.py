@@ -16,6 +16,7 @@ from .io import file_hash, read_json, write_json
 from .planner import report_scheme
 
 from .report_files import GROUPS
+from .reviewed_book import task_reviewed_book
 
 
 def submit_pair(manager):
@@ -203,4 +204,5 @@ def register(app, manager):
             result = read_json(review_path)
             review = dict(status=result['status'], failed=len(result.get('failed_reviews', [])),
                           blocking=len(result.get('blocking_reviews', [])))
-        return jsonify(**job,review=review,summary=previews.pop('summary',[]),previews=previews,has_map=(out/'figure_manifest.json').is_file(),stage=data.get('stage'),error=data.get('error'),active=read_json(active).get('active') if active.exists() else None,groups=groups)
+        book=task_reviewed_book(folder,out/(GROUPS['description'][1][0]+'.docx'),out/(GROUPS['assembly'][1][0]+'.docx'))
+        return jsonify(**job,review=review,reviewed_book=book,summary=previews.pop('summary',[]),previews=previews,has_map=(out/'figure_manifest.json').is_file(),stage=data.get('stage'),error=data.get('error'),active=read_json(active).get('active') if active.exists() else None,groups=groups)

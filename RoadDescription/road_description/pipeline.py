@@ -93,6 +93,18 @@ def run(config_path,plan=False,description_only=False):
             extracted.append(extract_facts(chosen,catalog,config,item['id']))
             response_provenance.append({'source':str(target/'response.json'),'plan_run_id':response.get('plan_run_id'),
                                         'scheme_id':chosen.get('id'),'request':str(target/'request.json')})
+        if config.get('report_style') == 'reference':
+            from types import SimpleNamespace
+            from shapely.geometry import LineString
+            from report_agents.common.gis import elevation
+            from report_agents.common.environment import weather_zones
+            context = SimpleNamespace(root=root, catalog=catalog, options=config.get('agents', {}), cache={})
+            for scheme in extracted:
+                heights = elevation(context, LineString(scheme['path']))
+                scheme['design_profile'] = {
+                    'elevation': {k:v for k,v in heights.items() if k != 'profile'},
+                    'weather_zones': weather_zones(context, scheme),
+                }
         pair=pair_schemes(extracted)
         facts={'project':config['project_title'],'schemes':extracted,'comparison':pair,
                'provenance':catalog.provenance,'planning':response_provenance,

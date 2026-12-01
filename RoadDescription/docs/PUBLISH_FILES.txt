@@ -1,5 +1,6 @@
 RoadDescription/.env.example
 RoadDescription/.gitignore
+RoadDescription/changesummary.txt
 RoadDescription/README.md
 RoadDescription/assets/reference_header.jpeg
 RoadDescription/configs/README.md
@@ -51,6 +52,7 @@ RoadDescription/road_description/__main__.py
 RoadDescription/road_description/administration.py
 RoadDescription/road_description/automatic_routes.py
 RoadDescription/road_description/browser_basemap.py
+RoadDescription/road_description/chapter_template.py
 RoadDescription/road_description/document.py
 RoadDescription/road_description/facts.py
 RoadDescription/road_description/figures.py
@@ -75,9 +77,12 @@ RoadDescription/road_description/workbench/reader.mjs
 RoadDescription/road_description/workbench/routes.mjs
 RoadDescription/road_description/workbench/style.css
 RoadDescription/road_description/workbench_api.py
+RoadDescription/road_description/workbench_assistant.py
 RoadDescription/road_description/workbench_document.py
 RoadDescription/roaddata/README.md
 RoadDescription/run.sh
+RoadDescription/run_all.sh
+RoadDescription/templates/route_chapters.json
 RoadDescription/templates/route_description_v1.docx
 RoadDescription/tests/test_administrative_chainage.py
 RoadDescription/tests/test_agents.py
@@ -91,6 +96,7 @@ RoadDescription/tests/test_reference_presentation.py
 RoadDescription/tests/test_rich_case.py
 RoadDescription/tests/test_setup.py
 RoadDescription/tests/test_source_review.py
+RoadDescription/tests/test_workbench_questions.py
 RoadDescription/tests/test_workbench_import.py
 RoadDescription/tools/audit_data.py
 RoadDescription/tools/audit_delivery.py
@@ -114,3 +120,6 @@ RoadDescription/tools/verify_map_edits.py
 RoadDescription/tools/verify_project_job.py
 RoadDescription/tools/verify_report_service.py
 RoadDescription/tools/with_archived_outputs.py
+RoadDescription/tools/update_changesummary.py
+RoadDescription/road_description/reviewed_book.py
+RoadDescription/tests/test_workbench_navigation.py

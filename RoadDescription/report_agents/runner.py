@@ -2,6 +2,7 @@ from datetime import datetime
 
 from road_description.io import write_json
 from .common.context import load_context
+from .common.specialists import COMPARISON_TOPICS
 from .registry import create_agent, agent_ids
 from road_description.runlog import RunLog
 
@@ -27,6 +28,7 @@ def run_agents(config_path, selected=None, description_ready=False):
             result = agent.run(ctx)
             if identifier == "route_description":
                 ctx.cache["description_narratives"] = result["narratives"]
+                ctx.cache["route_maps"] = [im for im in result["figures"] if im["kind"] in ("vector_map", "satellite_map")]
             log.event('agent_completed',agent=identifier,status=result['status'],documents=len(result['documents']))
             destination = ctx.output/identifier/'result.json'
             result.update(agent=agent.manifest, provenance=ctx.provenance)
@@ -46,7 +48,7 @@ def run_agents(config_path, selected=None, description_ready=False):
         write_json(ctx.output/'补充资料待填写.json', {'schemes': {
             s['id']: {'route_geometry_hash': s['geometry_hash'], 'surveys': {},
                       'crossing_designs': [], 'agreements': [], 'required_departments': [],
-                      'specialists':{k:{'confirmed':False,'source_file':'','text':'','records':[]} for k in ('terrain','traffic','military','mining','ecology')}}
+                      'specialists':{k:{'confirmed':False,'source_file':'','text':'','records':[]} for k in ('terrain','traffic','military','mining','ecology',*COMPARISON_TOPICS)}}
             for s in ctx.facts['schemes']}})
     except Exception as exc:
         log.event('failed',agent=state.get('active'),error_type=type(exc).__name__)

@@ -102,6 +102,42 @@
               "measure": "待填写已确认处理措施"
             }
           ]
+        },
+        "construction": {
+          "confirmed": false,
+          "source_file": "",
+          "text": "",
+          "records": []
+        },
+        "maintenance": {
+          "confirmed": false,
+          "source_file": "",
+          "text": "",
+          "records": []
+        },
+        "planning": {
+          "confirmed": false,
+          "source_file": "",
+          "text": "",
+          "records": []
+        },
+        "retrofit": {
+          "confirmed": false,
+          "source_file": "",
+          "text": "",
+          "records": []
+        },
+        "environment": {
+          "confirmed": false,
+          "source_file": "",
+          "text": "",
+          "records": []
+        },
+        "investment": {
+          "confirmed": false,
+          "source_file": "",
+          "text": "",
+          "records": []
         }
       }
     }

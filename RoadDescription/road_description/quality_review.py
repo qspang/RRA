@@ -111,7 +111,7 @@ def review_reports(config, out, retry_ids=None):
     evidence={'schemes':[{'id':s['id'],'name':s['name'],'metrics':s['metrics'],
                           'administrative_profile':s.get('administrative_profile',{}),'counties':s['counties'],'villages':s.get('villages',[]),'admin_complete':s['admin_complete'],
                           'segments':s['segments'],'terrain':s.get('terrain',[]),'physical_parallel':s.get('physical_parallel',[]),
-                          'shared_ends':s.get('shared_ends',{}),
+                          'design_profile':s.get('design_profile',{}), 'shared_ends':s.get('shared_ends',{}),
                           'display_values':{'description_length_km':f"{s['metrics']['length_m']/1000:.1f}",
                                             'description_straight_km':f"{s['metrics']['straight_distance_m']/1000:.1f}",
                                             'description_tortuosity':f"{s['metrics']['tortuosity']:.2f}",

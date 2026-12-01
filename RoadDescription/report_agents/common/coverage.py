@@ -1,4 +1,5 @@
 """Distinguish missing layers, absent intersections and absent names."""
+from shapely import STRtree
 from shapely.geometry import LineString
 
 THEMES={
@@ -13,11 +14,18 @@ def inventory(catalog, facts, radius=1000):
     for title,words in THEMES.items():
         features=[f for f in catalog.features if any(w in f['category'] for w in words)]
         item={'type':title,'dataset_count':len(features),'schemes':{},'radius_m':radius}
+        tree = STRtree([f['geometry'] for f in features])
         for fact in facts:
-            route=LineString(fact['path'])
-            distances=sorted(((route.distance(f['geometry']),f) for f in features),key=lambda x:x[0])
-            nearby=[f for distance,f in distances if distance<=radius]
-            nearest=distances[0] if distances else None
+            route = LineString(fact['path'])
+            indices = tree.query(route, predicate='dwithin', distance=radius)
+            distances = sorted((route.distance(features[i]['geometry']), int(i)) for i in indices)
+            nearby = [features[i] for _, i in distances]
+            nearest = None
+            if nearby:
+                nearest = (distances[0][0], nearby[0])
+            elif features:
+                indices, values = tree.query_nearest(route, return_distance=True)
+                nearest = (float(values[0]), features[min(indices)])
             item['schemes'][fact['id']]={'nearby_count':len(nearby),'intersecting_features':sum(route.intersects(f['geometry']) for f in nearby),
                 'labels':list(dict.fromkeys(f['label']+('（未提供专名）' if not f['name'] else '') for f in nearby)),
                 'source_uids':[f['uid'] for f in nearby],

@@ -27,6 +27,7 @@ __pycache__/
 !/configs/config.dapu-kml.example.json
 # Local source documents and historical notes
 /*.txt
+!/changesummary.txt
 !/requirements.txt
 !/requirements-lock.txt
 /*.pdf
@@ -72,3 +73,7 @@ htmlcov/
 
 # External frontend evaluation checkout; never publish with this project
 /frontend_integration/
+
+# Local client reference reports (the reusable Word style template is published)
+/templates/*.docx
+!/templates/route_description_v1.docx

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 
 import requests
+from .chapter_template import reference_route, county_lengths, design_summary
 from .terminology import crossing_feature
 from .facts import tunnel_mark
 from .presentation import reference_style,major_event
@@ -17,8 +18,8 @@ CONNECTORS = ('', '随后，', '接着，', '沿途，')
 def candidates(facts, config):
     compact=reference_style(config)
     name = facts['name']
-    result = []
-    for i, segment in enumerate(facts['segments']):
+    result = reference_route(facts, config) if compact else []
+    for i, segment in enumerate([] if compact else facts['segments']):
         # Preserve every event, including repeat crossings of the same named object.
         local = [e for e in facts['events'] if e['fact_id'] in segment['event_ids'] and (not compact or major_event(e))]
         selected = sorted(local, key=lambda e: e['start_m'])
@@ -66,7 +67,7 @@ def candidates(facts, config):
         result.append({'id':segment['fact_id'], 'text':text+'。',
                        'fact_ids':[segment['fact_id']]+[e['fact_id'] for e in selected],
                        'group':'route'})
-    if facts.get('administrative_profile'):
+    if not compact and facts.get('administrative_profile'):
         from .administration import description_entries
         result.extend(description_entries(facts['administrative_profile'], facts['id']))
     used = set()
@@ -74,7 +75,7 @@ def candidates(facts, config):
         result.append({'id':item['fact_id'],'group':'rule','fact_ids':[item['fact_id']],
             'text':f"路径K{item['start_m']/1000:.3f}～K{item['end_m']/1000:.3f}与山谷图示范围相交，图示相交长度约{item['length_m']:.1f}m；此处地形关系按原始山谷要素记录。"})
     # Approximate physical parallelism is measured against source lines, not reward polygons.
-    for run in sorted(facts.get('physical_parallel',[]),key=lambda r:r.get('start_m',0)):
+    for run in sorted([] if compact else facts.get('physical_parallel',[]),key=lambda r:r.get('start_m',0)):
         result.append({'id':run['fact_id'],
             'text':f"线路部分区段临近{run['label']}并与其大致平行，连续走线约{run['length_m']/1000:.1f}km。",
             'fact_ids':[run['fact_id']],'group':'rule'})
@@ -89,13 +90,26 @@ def candidates(facts, config):
     m = facts['metrics']
     text = f"{name}线路长度约{m['length_m']/1000:.1f}km，起终点平面直线距离约{m['straight_distance_m']/1000:.1f}km，曲折系数{m['tortuosity']:.2f}。"
     counties = [a['name'] for a in facts['counties']]
-    if counties:
+    show_breakdown = compact and facts.get('administrative_profile') and county_lengths(facts['counties'])
+    if counties and not show_breakdown:
         if facts['admin_complete']:
             text += '线路行经'+'、'.join(counties)+f'，共计{len(counties)}个县区。'
         elif facts.get('administrative_profile'):
             text += '县界图层已识别'+ '、'.join(counties)+'，部分区段属地待核。'
         else:
             text += '沿线相交地物的属地记录涉及'+'、'.join(counties)+'，完整行政区划仍需核对。'
+    if compact:
+        admin = facts.get('administrative_profile') or {}
+        if admin:
+            from .administration import outline
+            towns = outline(admin['town'])
+            if show_breakdown:
+                text += '按县界量算，线路在'+show_breakdown+'。'
+            if towns:
+                text += '沿线涉及'+towns+'。'
+            if any(not level['complete'] for level in admin.values()):
+                text += '部分区段行政边界覆盖不完整或重叠，属地待核。'
+        text += design_summary(facts.get('design_profile', {}))
     result.append({'id':facts['id']+'_M', 'text':text,'fact_ids':[facts['id']+'_M'], 'group':'summary'})
     if facts.get('villages') and not facts.get('administrative_profile'):
         result.append({'id':facts['id']+'_V','text':'沿线相交地物行政或坐落单位字段记录的村镇名称包括'+
@@ -166,7 +180,10 @@ def compose(facts, config):
     groups=[]
     for kind in ('route','rule','summary'):
         group=[{'id':e['id'],'connector':''} for e in entries if e['group']==kind]
-        if group:groups.append(group)
+        if kind == 'route' and reference_style(config):
+            groups.extend(group[i:i+2] for i in range(0,len(group),2))
+        elif group:
+            groups.append(group)
     default={'paragraphs':groups}
     result={'mode':'deterministic', 'candidates':entries, 'paragraphs':validate_selection(default,entries)}
     if config.get('llm',{}).get('enabled'):

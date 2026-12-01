@@ -6,7 +6,7 @@ def reference_style(config):
 def major_event(event):
     category=event.get('category','')
     return (bool(event.get('design')) or event.get('angle_status')=='conflict' or
-            any(w in category for w in ('高速','国道','省道','县道','铁路','河流','输电','生态','保护','水源','湿地','公园','矿')))
+            any(w in category for w in ('高速','国道','省道','县道','铁路','河流','输电','生态','保护','红线','水源','湿地','公园','矿')))
 
 
 def representative_events(events,limit=6):

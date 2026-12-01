@@ -1,7 +1,7 @@
 """Report filenames shared by the workbench and the local delivery directory."""
-import os
+import shutil
 from pathlib import Path
-from uuid import uuid4
+from tempfile import TemporaryDirectory
 
 
 GROUPS = {
@@ -20,8 +20,38 @@ DELIVERY_NAMES = {
 }
 
 
+def _copy_delivery(files, destination):
+    """Stage complete, independent copies before replacing the generated directory."""
+    with TemporaryDirectory(dir=destination.parent, prefix='.report-export-') as temp:
+        pending = Path(temp)/'new'
+        pending.mkdir()
+        for name, source in files.items():
+            target = pending/name
+            shutil.copy2(source, target)
+            if target.stat().st_size == 0:
+                raise OSError(f'成稿文件为空：{source}')
+
+        previous = Path(temp)/'previous'
+        if destination.is_symlink():
+            destination.rename(previous)
+        elif destination.exists():
+            # Only replace the directory maintained by the publisher.
+            if not destination.is_dir() or any(
+                p.name not in files or (not p.is_file() and not p.is_symlink())
+                for p in destination.iterdir()
+            ):
+                raise FileExistsError(f'成稿目录含其他内容：{destination}')
+            destination.rename(previous)
+        try:
+            pending.rename(destination)
+        except OSError:
+            if previous.exists() or previous.is_symlink():
+                previous.rename(destination)
+            raise
+
+
 def publish_workbench_files(folder):
-    """Point the local shortcut at a complete set; keep all provenance in the job."""
+    """Publish portable PDF and Word files for the job and the latest delivery."""
     folder = Path(folder)
     files = {}
     for group, (plugin, stems) in GROUPS.items():
@@ -30,26 +60,9 @@ def publish_workbench_files(folder):
         for stem, name in zip(stems, DELIVERY_NAMES[group]):
             for ext in ('.pdf', '.docx'):
                 source = folder/'output'/(stem+ext)
-                if not source.is_file():
+                if not source.is_file() or source.stat().st_size == 0:
                     return False
                 files[name+ext] = source
-    delivery = folder/'成稿'
-    delivery.mkdir(exist_ok=True)
-    for name, source in files.items():
-        link = delivery/name
-        target = os.path.relpath(source, delivery)
-        if not link.is_symlink():
-            link.symlink_to(target)
-        elif os.readlink(link) != target:
-            raise FileExistsError(link)
-    parent = folder.parent.parent
-    shortcut = parent/'最近成稿'
-    if shortcut.exists() and not shortcut.is_symlink():
-        raise FileExistsError(shortcut)
-    pending = parent/('.最近成稿-'+uuid4().hex)
-    pending.symlink_to(os.path.relpath(delivery, parent), target_is_directory=True)
-    try:
-        pending.replace(shortcut)
-    finally:
-        pending.unlink(missing_ok=True)
+    _copy_delivery(files, folder/'成稿')
+    _copy_delivery(files, folder.parent.parent/'最近成稿')
     return True

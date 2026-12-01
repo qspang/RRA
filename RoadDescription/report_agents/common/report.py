@@ -28,7 +28,8 @@ def organise(ctx, agent_id, sentences):
         return [], {'mode': 'deterministic'}
     # Keep the existing model contract of <=8 paragraphs.
     if len(entries) > 8:
-        default = {'paragraphs': [[{'id': e['id']} for e in entries]]}
+        size = (len(entries)+7)//8
+        default = {'paragraphs': [[{'id': e['id']} for e in entries[i:i+size]] for i in range(0,len(entries),size)]}
     mode = {'mode': 'deterministic'}
     config = ctx.options.get(agent_id, {}).get('llm', ctx.config.get('llm', {}))
     paragraphs = validate_selection(default, entries)

@@ -264,6 +264,10 @@ def generate_figures(catalog,facts,out,key=''):
             item=draw_map(catalog,[scheme],out/f"{scheme['id']}_{i+1}.png",title,
                 bounds=[x-radius,y-radius,x+radius,y+radius],focus=event,key=key,cache=out/'tiles',show_local_roads=True)
             item.update(id=f"{scheme['id']}_IMG{i+1}",scheme_id=scheme['id'],fact_ids=[event['fact_id']])
+            segment = next((seg for seg in scheme['segments']
+                            if seg['start_m'] <= event['start_m'] < seg['end_m']), None)
+            if segment:
+                item['segment_id'] = segment['fact_id']
             scheme['figure_ids'].append(item['id']);figures.append(item)
     figures[0]['id']='overview'
     return figures

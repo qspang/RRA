@@ -13,8 +13,9 @@ from docx.table import Table
 from flask import abort, jsonify, request, send_file
 
 from .document import render_pdf
-from .io import file_hash, read_json, write_json
-from .model_runtime import model_call
+from .reviewed_book import TOC_ENTRY, current_book, render_reviewed_book, set_text
+from .io import digest, file_hash, read_json, write_json
+from .workbench_assistant import answer_payload, interactive_call, question_messages
 from .terminology import check_document
 
 
@@ -31,7 +32,7 @@ def content(doc):
             text = p.text.strip()
             if text:
                 heading = p.style.name.startswith('Heading') or re.match(r'^3\.\d[.\d]*\s+',text)
-                kind = 'heading' if heading else 'caption' if re.match(r'^[图表]\s*3\.',text) else 'paragraph'
+                kind = 'contents_entry' if TOC_ENTRY.match(text) else 'heading' if heading else 'caption' if re.match(r'^[图表]\s*3\.',text) else 'paragraph'
                 blocks.append(dict(type=kind,id=str(idx),text=text))
         elif el.tag == qn('w:tbl'):
             rows = [[dict(text=cell.text,images=images(cell._tc)) for cell in row.cells] for row in Table(el, doc).rows]
@@ -54,6 +55,14 @@ def register_documents(app, manager, groups):
         path = folder/'output'/paths[kind]
         if not path.is_file():
             abort(404)
+        if kind == 'description' and request.method=='GET' and action in ('book-pdf','book-docx'):
+            edition=request.args.get('edition','')
+            if not re.fullmatch(r'[a-f0-9]{64}',edition):
+                abort(404)
+            issued=folder/'revisions'/'books'/edition/('审校合册.'+action.split('-')[1])
+            if not issued.is_file():
+                abort(404)
+            return send_file(issued,as_attachment=request.args.get('view')!='1',download_name=issued.name)
         if action=='image' and request.method=='GET':
             name=request.args.get('name','')
             if not re.fullmatch(r'image\d+\.(?:png|jpe?g)',name,re.I):
@@ -68,19 +77,45 @@ def register_documents(app, manager, groups):
         def state():
             return read_json(saved) if saved.exists() else dict(version=0,edits={})
         draft=state()
+        if kind=='description' and request.method=='POST' and action=='assemble':
+            body=request.get_json()
+            if not isinstance(body,dict) or body.get('version')!=draft['version'] or body.get('source')!=signature:
+                return jsonify(error='分册已更新，请刷新后再生成审校合册。'),409
+            book=folder/'output'/paths['assembly']
+            if not book.is_file():
+                return jsonify(error='完整报告尚未生成。'),409
+            book_hash=file_hash(book)
+            edition=digest([book_hash,signature,draft['edits']])
+            editions=folder/'revisions'/'books'
+            editions.mkdir(parents=True,exist_ok=True)
+            final=editions/edition
+            with tempfile.TemporaryDirectory(dir=editions) as tmp:
+                staging=Path(tmp)/'ready'
+                staging.mkdir()
+                if not final.is_dir():
+                    applied=render_reviewed_book(path,book,draft['edits'],staging,manager.base.get('soffice',''))
+                    write_json(staging/'summary.json',{'applied':applied,'edition':edition})
+                with manager.lock:
+                    latest=state()
+                    if latest['version']!=draft['version'] or file_hash(path)!=signature or file_hash(book)!=book_hash:
+                        return jsonify(error='排版期间报告已更新，请刷新后重试。'),409
+                    if not final.is_dir():
+                        staging.rename(final)
+                    info=read_json(final/'summary.json')
+                    latest['book']=dict(info,assembly_source=book_hash)
+                    write_json(saved,latest)
+            return jsonify(**info)
         if request.method=='GET' and action=='read':
             blocks=content(doc)
             for b in blocks:
                 if b.get('id') in draft['edits']:
                     b['text']=draft['edits'][b['id']]
-            return jsonify(blocks=blocks,version=draft['version'],source=signature)
+            book=current_book(folder,folder/'output'/paths['assembly'],draft)
+            return jsonify(blocks=blocks,version=draft['version'],source=signature,book=book)
         if request.method=='GET' and action in ('docx','pdf'):
             for idx,text in draft['edits'].items():
                 p=Paragraph(doc.element.body[int(idx)],doc)
-                if p.runs:
-                    p.runs[0].text=text
-                    for run in p.runs[1:]:run.text=''
-                else:p.add_run(text)
+                set_text(p,text)
             with tempfile.TemporaryDirectory() as tmp:
                 output=Path(tmp)/('审校版_'+path.name)
                 check_document(doc)
@@ -90,9 +125,21 @@ def register_documents(app, manager, groups):
                         return jsonify(error='审校版 PDF 排版失败'),503
                     output=output.with_suffix('.pdf')
                 return send_file(io.BytesIO(output.read_bytes()),download_name=output.name,as_attachment=True)
-        if request.method!='POST' or action not in ('save','suggest'):abort(404)
+        if request.method!='POST' or action not in ('save','suggest','ask'):abort(404)
         body=request.get_json()
         if not isinstance(body,dict):raise ValueError('请求内容无效')
+        if action == 'ask':
+            if kind != 'description':
+                abort(404)
+            if body.get('source') != signature or body.get('version') != draft['version']:
+                return jsonify(error='文档已更新，请刷新后重新提问。'),409
+            messages, evidence, partial, targets = question_messages(body, content(doc), draft['edits'], doc)
+            channel = 'vlm' if body.get('image') else 'llm'
+            def answer(result):
+                payload=answer_payload(result,evidence)
+                references={s['id']:targets[s['id']] for s in payload['sources'] if s['id'] in targets}
+                return dict(payload,partial=partial,paragraphs=references)
+            return interactive_call(manager,folder,kind,channel,'chapter_question',messages,answer)
         idx=body.get('id')
         valid={b['id']:b['text'] for b in content(doc) if b['type']=='paragraph'}
         if not isinstance(idx,str) or idx not in valid:raise ValueError('请选择正文段落')
@@ -105,18 +152,18 @@ def register_documents(app, manager, groups):
                 return jsonify(error='此文档已更新，请保留编辑文字并刷新页面。'),409
             if action=='save':
                 draft['edits'][idx]=text.strip()
+                draft.pop('book',None)
                 draft['version']+=1
                 write_json(saved,draft)
                 return jsonify(version=draft['version'])
         instruction=body.get('instruction')
         if not isinstance(instruction,str) or not 0<len(instruction.strip())<=1500:raise ValueError('请输入修改要求（最多1500字）')
-        try:
-            result,_=model_call(dict(manager.base['llm'],_purpose='paragraph_revision'),[
-                {'role':'system','content':'你是输电设计报告编辑。依据原文和用户要求改写本段，不添加或改变工程量、地名、走向和审批结论；保留待核限定。仅返回JSON对象，text为改后段落。'},
-                {'role':'user','content':json.dumps(dict(original=valid[idx],draft=text,instruction=instruction),ensure_ascii=False)}])
-        except (ValueError,RuntimeError,OSError):
-            return jsonify(error='模型接口未返回有效建议，当前草稿已保留，可重试。'),502
-        proposal=result.get('text')
-        if not isinstance(proposal,str) or not 0<len(proposal.strip())<=16000 or '交叉' in proposal:
-            return jsonify(error='模型建议格式无效，请重试。'),502
-        return jsonify(text=proposal)
+        messages = [
+            {'role':'system','content':'你是输电设计报告编辑。依据原文和用户要求改写本段，不添加或改变工程量、地名、走向和审批结论；保留待核限定。仅返回JSON对象，text为改后段落。'},
+            {'role':'user','content':json.dumps(dict(original=valid[idx],draft=text,instruction=instruction),ensure_ascii=False)}]
+        def proposal(result):
+            value=result.get('text')
+            if not isinstance(value,str) or not 0<len(value.strip())<=16000 or '交叉' in value:
+                raise ValueError('模型建议格式无效')
+            return dict(text=value.strip())
+        return interactive_call(manager,folder,kind,'llm','paragraph_revision',messages,proposal)

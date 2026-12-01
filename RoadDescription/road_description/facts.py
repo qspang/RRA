@@ -343,7 +343,7 @@ def extract_facts(scheme, catalog, config, scheme_id):
     route = canonical_path(scheme, config.get('start'))
     analysis = scheme['analysis']
     events, constraints, counties, villages, terrain = [], [], {}, {}, []
-    important = ('河流', '高速', '公路', '道路', '国道', '省道', '县道', '乡道', '铁路', '输电', '保护', '公园', '矿', '禁止')
+    important = ('河流', '高速', '公路', '道路', '国道', '省道', '县道', '乡道', '铁路', '输电', '生态', '保护', '红线', '水源', '湿地', '公园', '矿', '禁止')
     for feature in catalog.nearby(route, config.get('nearby_m', 300)):
         geom = feature['geometry']
         intersections = intersection_events(route, geom)

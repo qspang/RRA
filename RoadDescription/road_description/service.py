@@ -126,7 +126,7 @@ class JobManager:
             try:
                 publish_workbench_files(folder)
             except OSError as exc:
-                print(f'[成稿目录] 创建快捷入口失败：{exc}', flush=True)
+                print(f'[成稿目录] 复制成稿文件失败：{exc}', flush=True)
 
     def cancel(self,jid):
         with self.lock:

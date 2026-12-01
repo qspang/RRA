@@ -2,6 +2,12 @@
 from .supplement import finite_quantity
 
 
+COMPARISON_TOPICS = {
+    'construction': '施工条件', 'maintenance': '运行维护', 'planning': '地方规划',
+    'retrofit': '其他线路改造', 'environment': '环评办理', 'investment': '工程概算',
+}
+
+
 def specialist(ctx, sid, key):
     item=ctx.supplied(sid).get('specialists',{}).get(key,{})
     evidence=ctx.evidence(item)

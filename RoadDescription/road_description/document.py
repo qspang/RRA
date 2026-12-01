@@ -119,10 +119,15 @@ def render_docx(config,facts,narratives,figures,out,template):
     by_id={f['id']:f for f in figures}
     for i,scheme in enumerate(facts['schemes']):
         paragraph(doc,f"{config.get('section_number','3.3')}.{i+1}  {scheme['name']}路径",heading=True)
-        for p in narratives[scheme['id']]['paragraphs']:
-            paragraph(doc,p['text'])
+        from .chapter_template import illustrated_blocks
+        from .presentation import reference_style
         images=[by_id[identifier] for identifier in scheme['figure_ids']]
-        if images:figure_grid(doc,images,f"图 {config.get('section_number','3.3')}-{i+2}  {scheme['name']}沿线情况（地图示意及已确认素材）" if any(im['kind']=='approved_photo' for im in images) else f"图 {config.get('section_number','3.3')}-{i+2}  {scheme['name']}沿线情况（地图示意）")
+        caption=f"图 {config.get('section_number','3.3')}-{i+2}  {scheme['name']}沿线情况"
+        for block in illustrated_blocks(narratives[scheme['id']]['paragraphs'],images,caption,reference_style(config)):
+            if block['type']=='paragraph':
+                paragraph(doc,block['text'])
+            else:
+                figure_grid(doc,block['images'],block['caption'])
     from .terminology import check_document
     check_document(doc)
     out=Path(out);doc.save(out)

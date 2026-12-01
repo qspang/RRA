@@ -1,0 +1,92 @@
+RRA 提交历史与工程交接
+
+一、从哪里接手
+
+本机 Git 仓库根目录    /home/ubnutu/sysu/opt_vv/RRA
+远端仓库              git@github.com:qspang/RRA.git
+协作主分支            main
+路径描述、比选、合规    /home/ubnutu/sysu/opt_vv/RRA/RoadDescription
+协议征询函             /home/ubnutu/sysu/opt_vv/RRA/ConsultationLetters
+本文件                /home/ubnutu/sysu/opt_vv/RRA/RoadDescription/changesummary.txt
+
+RRA 是本机的检出目录名。GitHub 根目录直接显示 RoadDescription/、ConsultationLetters/ 和已有的 README.md。
+两个模块共用 RRA/.git。在任一模块运行 git status 都可以看到整个仓库的状态，请按实际改动选择要提交的文件。
+其他机器可将仓库克隆到自己选择的位置，以下操作中的 RRA 指那个检出目录。
+
+本机旧入口 /home/ubnutu/sysu/opt_vv/RoadDescription 和 /home/ubnutu/sysu/opt_vv/ConsultationLetters
+现为指向上述两个真实目录的相对软链接。原有启动命令、历史报告绝对路径和本机虚拟环境可继续使用。
+路径规划服务仍独立存放在 /home/ubnutu/sysu/opt_vv/opt_v56。
+
+二、后续怎样同步、怎样记一笔
+
+从仓库根目录查看 git status -sb。工作已妥善保存时，在 main 运行 git pull --ff-only。
+有尚未提交的工作时先核对改动，需要时在开发分支保存，再整合远端变更。
+新开发和提交都在同一份 RRA 工作区进行，无须从其他检出手工复制文件。
+
+每次提交前，在“三、工程交接”末尾追加一条，和本次变更一起提交。建议记录：
+日期、模块、改动原因和结果、验证命令及结果、下一位接手人要知道的配置或待办。
+同一次提交里只需写日期和说明，Git 会在创建提交时分配哈希。
+
+在提交前或 pull/MR 合并后，从仓库根目录运行：
+  python3 RoadDescription/tools/update_changesummary.py
+脚本从当前 HEAD 读取可达的完整历史（包括已合入的分支提交和 merge 提交），只更新第四节。
+当前提交自己的哈希由下一次刷新补录。检查记录是否已覆盖本机 HEAD 可运行：
+  python3 RoadDescription/tools/update_changesummary.py --check
+复核交接内容和暂存范围：
+  git diff -- RoadDescription/changesummary.txt
+  git diff --cached --stat
+
+三、工程交接
+
+2026-12-01  协议征询函接入工作台（PR #2，main b9002d3）
+  新增独立模块 ConsultationLetters/，接入点在 RoadDescription/road_description/workbench_api.py。
+  同步时模块落在 /home/ubnutu/sysu/opt_vv/ConsultationLetters，该路径现仍可使用。
+  工作台入口默认关闭，设置 RRA_ENABLE_CONSULTATION=1 后显示；模块的两个服务按 ConsultationLetters/README.md 启动。
+  已逐文件核对合并的 91 个文件。路径报告的 89 项测试通过。
+  Flask 验证中，两种开关状态下工作台均返回 200；入口脚本关闭时返回 404，开启时返回 200。
+  之前在本地修改的初设模板、红线与平行线路汇总、沿线行政区叙述已保留，尚未随该合并发布。
+  当时 RoadDescription 没有 .git，通过 /home/ubnutu/.local/share/road-description-sync/RRA 拉取后同步文件。
+
+2026-12-01  本机工作区整理（本次交接）
+  在 /home/ubnutu/sysu/opt_vv/RRA 建立正式 Git 检出，两个模块按远端目录名并列。
+  原地物数据、密钥、虚拟环境、报告和未提交代码随原目录搬迁；保留旧路径软链接。
+  迁移后从新路径运行路径报告测试，89 项通过。经旧路径验证工作台入口开关、已有 PDF 和虚拟环境均可访问。
+  已核对 Git 忽略规则，本机密钥、实际配置、GIS 源数据和外部前端检出仍受忽略。
+  上条记录中的持久检出保留作历史参照。日常 pull、开发和提交改在本机新 RRA 根目录完成。
+
+2026-12-01  工作台和协议征询函一键启动
+  在 /home/ubnutu/sysu/opt_vv 运行 bash RRA/RoadDescription/run_all.sh 11079。
+  同时启动报告工作台（11079）、征询函页面（5174）和征询函 API（4328），Ctrl+C 结束这三个进程。
+
+2026-12-01  路径描述前端问答与审校
+  在已生成分册的 3.3.1、3.3.2 可按节提问，选图时调用 VLM，返回答复及本节依据。
+  “智能审校”可请求 LLM 改写段落，人工采用并保存后导出该分册的审校 Word/PDF。
+  在隔离任务中用 Playwright 实测真实的 Claude 文字问答、看图和改写，刷新后复核修改，验证两种导出。
+  前端交互日志在任务目录 revisions/assistant_calls.jsonl。工作台合册仍取原始成稿。回归测试 90 项通过。
+
+2026-12-01  路径工作台的任务、章节和审校合册
+  任务总览可直达各分册，返回原工作空间再进入时恢复上一个任务。地址可以定位任务、分册和章节。
+  分册和合册原稿可在 3.3.1、3.3.2 之间双向定位。修复合册目录页码行误入章节列表。
+  在当前标签页恢复阅读位置、本节最近一次问答和未保存的段落草稿；问答引用可直达对应编辑框或原图。
+  路径描述页新增“生成审校合册”，把同一任务、相同章节中可唯一匹配的修订汇入新版 Word/PDF 并核对页码。
+  新版下载入口同时显示在总览；继续改稿后需重新生成。原始输出和其他分册的修订分别保存。
+  验证：两任务隔离，Playwright 检查刷新、前进后退、草稿、合册目录及下载；大埔合册 Word/PDF 核对通过。
+  实际调用 Claude 验证文字问答后跳回引用段落。93 项回归测试通过。
+
+2026-12-01  三人协作与版本交付
+  仓库根 README 增加三个报告模块分工、功能分支和 PR 示例、Git 克隆与整目录拷贝的区别，以及新机器的 GIS、快照、前端、模型和规划器交接要求。
+  本版一并发布前述初设模板、路径工作台问答与导航、审校合册和三服务联合启动脚本。数据及实际模型凭据由各机维护。
+
+四、Git 提交记录（按拓扑顺序，自早至晚）
+
+----- Git 提交记录开始 -----
+2026-10-25  4cc8b8b  Initial commit
+2026-10-26  d5634d7  Add RoadDescription agents, report sample and complete deployment guide
+2026-10-26  4d9c764  Document published report case parameters and reproduction steps
+2026-11-25  b7ea0d6  集成南北候选路径工作台、行政区分析及报告审校
+2026-11-25  9d558c7  Delete README.md
+2026-11-25  4c449b8  补全工作台部署、工程目录与 GIS 数据交接说明
+2026-11-25  04f4fa8  统一报告空间关系术语，整理成稿目录并完善工作台交付
+2026-11-30  68f10b4  Integrate the consultation letters agent as a standalone module
+2026-12-01  b9002d3  Merge pull request #2 from qspang/codex/consultation-letters
+----- Git 提交记录结束 -----

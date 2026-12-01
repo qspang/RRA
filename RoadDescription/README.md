@@ -41,6 +41,8 @@ bash RRA/RoadDescription/run_all.sh 11079
 
 若终端已在仓库根目录，命令为 `bash RoadDescription/run_all.sh 11079`。旧命令 `bash RoadDescription/run.sh 11079` 也会启动同一个账号服务。
 
+路径报告默认使用 `RoadDescription/.venv/bin/python`。已有独立 Python 环境时，可在启动命令前设置 `RRA_REPORT_PYTHON=/绝对路径/bin/python`。该环境须已安装 `RoadDescription/requirements.txt`；生成报告的子进程会沿用同一解释器。
+
 打开 `http://127.0.0.1:11079/workbench/#description`。同一端口的 `/` 根页面进入登录与项目总览，`/workbench/#comparison` 与 `/workbench/#compliance` 分别进入比选与合规页。
 
 **新机器**先按仓库根目录 README 安装征询函的 Node 依赖并配置初始管理员。从准备存放项目的位置执行：
@@ -48,7 +50,7 @@ bash RRA/RoadDescription/run_all.sh 11079
 ```bash
 git clone https://github.com/qspang/RRA.git
 cd RRA/RoadDescription
-python3.11 -m venv .venv
+python3.12 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 cp -n configs/config.dapu-kml.example.json configs/config.dapu-kml.json
 cp -n .env.example .env
@@ -155,7 +157,7 @@ workspace/
 
 ## 安装报告端与放置数据
 
-以下命令均在 `RoadDescription` 目录执行。建议 Python 3.11；`requirements-lock.txt` 记录已验证环境，`requirements.txt` 提供兼容范围。
+以下命令均在 `RoadDescription` 目录执行。本次验证使用 Python 3.12；`requirements-lock.txt` 记录已验证环境，`requirements.txt` 提供兼容范围。
 
 ```bash
 python3 -m venv .venv
@@ -600,6 +602,8 @@ python tools/measure_report_run.py --config configs/config.local.resolved.json
 服务启动时在终端打印 `[配置提示]`，每个任务也在自己的 `output/workflow.log` 打印所用配置。提示会列出未启用的模型、缺失的 API 地址、模型 ID、凭据变量名以及缺失的 KML 地图快照。密钥留空或用星号遮挡时，服务可启动，正文可使用模板。启用卫星图时，在 **opt_v56 进程环境**中配置 `TIANDITU_TK`；有缓存时可直接使用瓦片，在线取图失败则打印提示并使用矢量底图。
 
 公开 KML 模板将 `llm.max_concurrency` 和 `vlm.max_concurrency` 都设为 10。完整任务会审阅描述、比选、两份合规分册和合册的每一页，渲染后还需要等模型返回。日常只想先看成稿时，可在本地配置设 `quality_review.vision: false`，保留正文模型和文本审校，跳过逐页图片审阅。正式逐页验收再开启。
+
+`quality_review.max_tokens` 是单次审校请求的输出上限。大埔 KML 模板为整册文本和页面审校预留 8192 Token；正文起草仍沿用各模型自己的上限。推理模型返回截断标记时，日志会报告对应上限，任务保留待复核状态。
 
 ### 初设说明书的路径描述与比选写法
 

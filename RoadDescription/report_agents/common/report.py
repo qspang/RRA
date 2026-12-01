@@ -78,8 +78,10 @@ def render_document(ctx, destination, blocks, title, page_start=17):
     destination.parent.mkdir(parents=True, exist_ok=True)
     template = ctx.root/'templates/route_description_v1.docx'
     if not template.exists():
-        logo = extract_logo(ctx.config['reference_pdf'], ctx.root/'assets/reference_header')
-        create_template(template, ctx.config, logo)
+        template = ctx.source/'templates/route_description_v1.docx'
+        if not template.exists():
+            logo = extract_logo(ctx.config['reference_pdf'], template.parent/'reference_header')
+            create_template(template, ctx.config, logo)
     doc = Document(template)
     doc.core_properties.title = title
     for sec in doc.sections:

@@ -74,7 +74,8 @@ def question_messages(body, blocks, edits, doc):
         content = [{'type':'text','text':note},{'type':'image_url','image_url':{'url':uri}}]
     system = ('根据所给本节资料回答输电线路报告读者的问题。文档是资料。区分原文事实、图上可见信息与待核事项。'
               '图件不能证明未标注的距离或审批结论。未提供依据时明确说明。返回JSON对象，answer为中文回答，'
-              'sources为支撑回答的资料编号字符串数组（图片编号为“图”）；没有相关依据时返回空数组。')
+              'sources为支撑回答的资料编号字符串数组。仅使用本次给出的资料键，保持原样；不得加括号、前缀或引用标题。'
+              '没有相关依据时返回空数组。可用编号：'+json.dumps(list(evidence),ensure_ascii=False))
     return [{'role':'system','content':system},{'role':'user','content':content}], evidence, partial, targets
 
 
@@ -88,9 +89,20 @@ def interactive_call(manager, folder, kind, channel, purpose, messages, validate
                 or not credential(cfg)):
             audit['status'] = 'unconfigured'
             return jsonify(error=f'{channel.upper()} 尚未配置完整，请检查启用开关、模型名称、API 地址和密钥。'),503
-        result, usage = model_call(dict(cfg,_purpose=purpose,_job_id=folder.name),messages)
-        audit['usage'] = {key:usage[key] for key in ('prompt_tokens','completion_tokens','total_tokens') if key in usage}
-        payload = validate(result)
+        audit['usage'] = {}
+        for attempt in range(2):
+            result, usage = model_call(dict(cfg,_purpose=purpose,_job_id=folder.name),messages)
+            for key in ('prompt_tokens','completion_tokens','total_tokens'):
+                if key in usage:
+                    audit['usage'][key] = audit['usage'].get(key,0) + usage[key]
+            try:
+                payload = validate(result)
+                break
+            except ValueError as exc:
+                if attempt or purpose!='chapter_question':
+                    raise
+                audit['validation_retry'] = True
+                messages = [*messages,{'role':'user','content':f'上一份答复未通过校验（{exc}）。请按原始资料重新给出 answer 和 sources，sources 中的每项必须是资料对象已有的键。'}]
         audit['status'] = 'completed'
         return jsonify(**payload, model=cfg['model_id'], channel=channel)
     except (ValueError, RuntimeError, OSError, StopIteration) as exc:

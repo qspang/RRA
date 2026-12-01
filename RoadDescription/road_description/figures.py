@@ -213,6 +213,7 @@ def draw_map(catalog,schemes,path,title,bounds=None,focus=None,key='',cache=None
     ax.text(sx+scale/2,sy+(y1-y0)*.025,f'{scale/1000:g} km',ha='center',fontsize=8,
             bbox=dict(facecolor='white',edgecolor='none',alpha=.8),zorder=10)
     ax.set_xticks([]);ax.set_yticks([])
+    ax.set_xlabel('');ax.set_ylabel('')
     handles,labels=ax.get_legend_handles_labels()
     if overview:
         from matplotlib.lines import Line2D

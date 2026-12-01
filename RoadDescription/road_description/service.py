@@ -111,10 +111,13 @@ class JobManager:
             stream=(folder/'output/workflow.log').open('w')
             try:
                 process=subprocess.Popen([sys.executable,'-m','road_description','--config',str(folder/'config.json')],
-                    env={**os.environ,"RRA_USAGE_ACCOUNT":json.dumps(state.get("account")),"RRA_USAGE_JOB":jid},
+                    env={**os.environ,"PYTHONFAULTHANDLER":"1","RRA_USAGE_ACCOUNT":json.dumps(state.get("account")),"RRA_USAGE_JOB":jid},
                     cwd=Path(__file__).resolve().parents[1],stdout=stream,stderr=subprocess.STDOUT,start_new_session=True)
             except Exception as exc:
-                stream.close();state.update(status='failed',error_type=type(exc).__name__);write_json(folder/'job.json',state);return
+                stream.close()
+                state.update(status='failed',error_type=type(exc).__name__,failure_reason='无法启动报告进程')
+                write_json(folder/'job.json',state)
+                return
             self.processes[jid]=process
         code=process.wait();stream.close()
         with self.lock:
@@ -122,6 +125,8 @@ class JobManager:
             progress=read_json(folder/'output/report_job.json') if (folder/'output/report_job.json').exists() else {}
             state.update(exit_code=code,status='cancelled' if state['status']=='cancelling' else
                          'completed' if code==0 and progress.get('stage')=='completed' else 'review_required' if code==2 else 'failed')
+            if state['status']=='failed':
+                state['failure_reason'] = progress.get('error') or f'报告进程退出（退出码 {code}），请查看任务日志。'
             write_json(folder/'job.json',state)
 
         if state.get('source') == 'kml' and state['status'] in ('completed', 'review_required') and self.root.name == 'workbench_jobs':
@@ -138,7 +143,8 @@ class JobManager:
             elif state['status']=='running':
                 state['status']='cancelling';process=self.processes.get(jid)
                 if process and process.poll() is None:
-                    os.killpg(process.pid,signal.SIGTERM)
+                    try:os.killpg(process.pid,signal.SIGTERM)
+                    except ProcessLookupError:pass
                     def force():
                         if process.poll() is None:
                             try:os.killpg(process.pid,signal.SIGKILL)
@@ -201,7 +207,7 @@ def create_app(config_path,job_root, *, authenticated=True):
     def index():
         if authenticated:
             from flask import redirect
-            return redirect('/workbench/#overview')
+            return redirect('/workbench' + (request.full_path if request.query_string else '/'))
         return (Path(__file__).parent/'service.html').read_text()
     return app
 

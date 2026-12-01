@@ -56,6 +56,7 @@ def choose_pair(candidates, minimum=150):
 def generate_two_routes(config_path, force=False):
     config_path=Path(config_path).resolve();root=config_root(config_path)
     config=read_json(config_path);settings=config.get('route_generation',{})
+    config['route_source']='planner'
     out=(root/config['output_dir']).resolve();out.mkdir(parents=True,exist_ok=True)
     resolved=config_path.with_name(config_path.stem+'.resolved.json')
     fingerprint=digest({k:config.get(k) for k in ('start','end','request','dataset','route_generation')})

@@ -13,7 +13,7 @@ from docx.table import Table
 from flask import abort, jsonify, request, send_file
 
 from .document import render_pdf
-from .reviewed_book import TOC_ENTRY, current_book, render_reviewed_book, set_text
+from .reviewed_book import TOC_ENTRY, current_book, render_reviewed_book, route_paragraphs, set_text
 from .io import digest, file_hash, read_json, write_json
 from .workbench_assistant import answer_payload, interactive_call, question_messages
 from .terminology import check_document
@@ -76,6 +76,8 @@ def register_documents(app, manager, groups):
         saved=folder/'revisions'/kind/(signature+'.json')
         def state():
             return read_json(saved) if saved.exists() else dict(version=0,edits={})
+        def can_assemble(edits):
+            return kind=='description' and bool(edits) and any(idx in edits for idx, *_ in route_paragraphs(doc))
         draft=state()
         if kind=='description' and request.method=='POST' and action=='assemble':
             body=request.get_json()
@@ -111,7 +113,7 @@ def register_documents(app, manager, groups):
                 if b.get('id') in draft['edits']:
                     b['text']=draft['edits'][b['id']]
             book=current_book(folder,folder/'output'/paths['assembly'],draft)
-            return jsonify(blocks=blocks,version=draft['version'],source=signature,book=book)
+            return jsonify(blocks=blocks,version=draft['version'],source=signature,book=book,can_assemble=can_assemble(draft['edits']))
         if request.method=='GET' and action in ('docx','pdf'):
             for idx,text in draft['edits'].items():
                 p=Paragraph(doc.element.body[int(idx)],doc)
@@ -155,7 +157,7 @@ def register_documents(app, manager, groups):
                 draft.pop('book',None)
                 draft['version']+=1
                 write_json(saved,draft)
-                return jsonify(version=draft['version'])
+                return jsonify(version=draft['version'],can_assemble=can_assemble(draft['edits']))
         instruction=body.get('instruction')
         if not isinstance(instruction,str) or not 0<len(instruction.strip())<=1500:raise ValueError('请输入修改要求（最多1500字）')
         messages = [

@@ -35,6 +35,26 @@ test('资料保存冲突不丢弃本机待保存内容；重试不会覆盖其�
  await sync.load([]);row.workingCopies.A.input.project.overview='保留的本机内容';conflict=true;sync.enqueue([row]);await assert.rejects(sync.flush(),/其他窗口更新/);assert.equal(row.workingCopies.A.input.project.overview,'保留的本机内容');
  conflict=false;await sync.flush();
 });
+
+test('撤回尚未同步的编辑，以及保存请求发出后的撤回，均保留最终内容',async()=>{
+ const row=fixture(),initial=structuredClone(row),writes=[];
+ let started,finish;
+ const saving=new Promise(resolve=>{started=resolve});
+ const sync=createDatabaseSync({storage:storage(),request:async(_path,body)=>{
+  if(!body)return {engine:'embedded-postgresql',records:[{...initial,key:initial.entry.key,revision:1}]};
+  writes.push(body);
+  if(writes.length===1){started();await new Promise(resolve=>{finish=resolve});}
+  return {revision:writes.length+1};
+ }});
+ await sync.load([]);
+ row.entry.context.project.name='编辑中';
+ sync.enqueue([row]);sync.enqueue([initial]);await sync.flush();
+ assert.equal(writes.length,0);
+ sync.enqueue([row]);const saved=sync.flush();await saving;
+ sync.enqueue([initial]);finish();await saved;await sync.flush();
+ assert.deepEqual(writes.map(write=>write.entry.context.project.name),['编辑中',initial.entry.context.project.name]);
+ assert.deepEqual(writes.map(write=>write.expectedRevision),[1,2]);
+});
 test('检索片段作为参考数据传给模型；历史数字和审批断言仍被正文校验拦截',()=>{
  const row=fixture(),input=row.workingCopies.A.input;input.agreements=input.agreements.slice(0,1);
  const l=createLettersTask(row.entry.context,{contextId:'test',routeIds:['A'],options:{mode:'template',lettersInput:input}},{}).result.letters[0];

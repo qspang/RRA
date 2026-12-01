@@ -46,6 +46,8 @@
 @media (max-width: 520px) {
  .account-list-toolbar { align-items: stretch; }
  .account-role { display: none; }
+ .topbar { height: auto; min-height: 48px; padding-block: 6px; align-items: flex-start; }
+ .top-tools { flex: 1; min-width: 0; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 }
 
 .usage-section + .usage-section { margin-top: 22px; }

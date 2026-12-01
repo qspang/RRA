@@ -15,7 +15,7 @@ def render_scenes(ctx,fact,events,out):
             blocks.append(prose('其中隧道段为平面投影相交，不直接等同露天道路架空跨越；洞口、埋深及塔基位置待核。'))
         xs=[e['xy'][0] for e in group];ys=[e['xy'][1] for e in group]
         focus=dict(group[0],label='主要跨越场景',xy=list(route.interpolate((a+b)/2).coords[0]))
-        figure=draw_map(ctx.catalog,[fact],out/'figures'/f'scene_{index:02d}.png',names[:44],
+        figure=draw_map(ctx.catalog,[fact],out/'figures'/f'scene_{index:02d}.png',f'主要跨越位置 {station}',
             bounds=[min(xs)-900,min(ys)-900,max(xs)+900,max(ys)+900],focus=focus,overview=False)
         for e in group:
             figures.append(dict(figure,event_id=e['event_id'],scene_id=fact['id']+f'_scene_{index}',

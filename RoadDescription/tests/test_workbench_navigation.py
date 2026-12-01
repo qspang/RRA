@@ -7,6 +7,7 @@ import uuid
 
 from docx import Document
 import pytest
+import pymupdf
 from werkzeug.serving import make_server
 
 from road_description.report_files import GROUPS
@@ -42,7 +43,9 @@ def test_navigate_back_to_same_job_chapter_and_draft(tmp_path):
                 doc.add_paragraph(f'工程{i} {title}待核。')
             path = folder/'output'/(stems[0]+'.docx')
             doc.save(path)
-            path.with_suffix('.pdf').touch()
+            with pymupdf.open() as pdf:
+                pdf.new_page()
+                pdf.save(path.with_suffix('.pdf'))
     with playwright.sync_playwright() as pw:
         binary = shutil.which('google-chrome') or pw.chromium.executable_path
         if not Path(binary).exists():

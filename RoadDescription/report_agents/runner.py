@@ -7,8 +7,8 @@ from .registry import create_agent, agent_ids
 from road_description.runlog import RunLog
 
 
-def run_agents(config_path, selected=None, description_ready=False):
-    ctx = load_context(config_path)
+def run_agents(config_path, selected=None, description_ready=False, *, context=None):
+    ctx = context if context is not None else load_context(config_path)
     ctx.cache.update(config_path=str(config_path),description_ready=description_ready)
     selected = selected if selected is not None else ctx.options.get('enabled', agent_ids())
     if not isinstance(selected, list) or len(set(selected)) != len(selected):

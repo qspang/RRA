@@ -179,14 +179,16 @@ def review_reports(config, out, retry_ids=None):
         checks.append({'check':document['id']+'_no_empty_body_pages','passed':not empty,'details':empty})
         checks.append({'check':document['id']+'_reference_a4','passed':all(abs(page.rect.width-reference_style['page_size_pt'][0])<2 and abs(page.rect.height-reference_style['page_size_pt'][1])<2 for page in pdf)})
         if config.get('llm',{}).get('enabled'):
-            jobs.append({'id':document['id']+'_text','kind':'text','config':dict(config['llm'],_purpose='review_text'),
+            text_limit = config.get('quality_review',{}).get('max_tokens',config['llm'].get('max_tokens',3000))
+            jobs.append({'id':document['id']+'_text','kind':'text','config':dict(config['llm'],_purpose='review_text',max_tokens=text_limit),
                 'messages':[{'role':'system','content':'你是输电线路报告事实校对员。仅核对提供的证据和成稿，不补造业务事实。正文长度保留0.1km、曲折系数2位小数，比较表分别3位小数；精确显示值见display_values，正常四舍五入不是错误。分段长度及平行长度也保留0.1km。缺照片、复函、拆迁调查等明确写为待补是正确行为。返回纯JSON：{"verdict":"pass或needs_review","issues":[{"severity":"blocking或minor","description":"具体矛盾及位置"}],"summary":"简述"}。自然语言内部引用只能用中文「」或不加引号，不能有未转义的英文双引号。只判断document_text中的实际陈述，evidence中的JSON键值不是成稿原文。校对报告是否如实记录风险，不负责批准路线；报告包含真实规则冲突不是报告写错。若正文已指出具体对象、里程、角度和未满足规则，即为已披露；不要求在每一张表重复披露，也不能因方案有冲突而要求从比较表删掉它。表中列出对象不等于声称其合规。每条blocking必须说明成稿哪句错误陈述与哪项证据相反，不能把已如实描述的风险自身列为blocking。已明确披露为需复核的规则冲突不等于成稿错误，不得要求擅自改成已合规或正式否决；未披露而冒称无冲突才是错误。只有证据冲突、错误数值、冒称已批准才是blocking。无实质问题时issues必须为空数组，正确、一致、允许的取整不得列为问题。'},
                             {'role':'user','content':__import__('json').dumps({'evidence':document_evidence(evidence,document['id']),'document_text':actual_text},ensure_ascii=False)}]})
         if config.get('quality_review',{}).get('vision') and config.get('vlm',{}).get('enabled'):
             for n,page in enumerate(pdf):
                 if count>=max_pages:break
                 count+=1
-                jobs.append({'id':document['id']+f'_page_{n+1:02d}','kind':'vision','config':dict(config['vlm'],_purpose='review_page'),
+                page_limit = config.get('quality_review',{}).get('max_tokens',config['vlm'].get('max_tokens',3000))
+                jobs.append({'id':document['id']+f'_page_{n+1:02d}','kind':'vision','config':dict(config['vlm'],_purpose='review_page',max_tokens=page_limit),
                     'messages':[{'role':'system','content':'你只检查一张实际Word预览页面的可读性，不审核工程内容完整性。检查明显文字重叠、裁切、无法阅读、图题与图片挤压；只报告眼睛能看到的问题。GIS矢量图、留白、待核实文字、与别的报告不同的地名和页码都是允许的，不得要求卫星图/现场照片或复制其他报告的内容。返回JSON：{"verdict":"pass或needs_review","issues":[{"severity":"blocking或minor","description":"具体位置和可见问题"}],"summary":"简述"}。只有明显影响阅读的可见缺陷为blocking。裁切必须看到字形被页面边界或遮挡截断，不能根据语意猜测图题还应多几个字。同一章节分别列出南北方案的同名表格是允许的，重复内容不属于视觉排版错误。'},
                                 {'role':'user','content':[{'type':'text','text':f"请只检查当前文档{document['id']}第{n+1}页是否排版可读。它是新路线的核查稿，目标为A4、宋体12pt正文、规范图题表头；参考PDF样式参数已由程序单独对照。不要评判缺照片或待补业务资料。只输出上述JSON对象。"},
                                   {'type':'image_url','image_url':{'url':image_url(page.get_pixmap(matrix=pymupdf.Matrix(1.25,1.25)))}}]}]})

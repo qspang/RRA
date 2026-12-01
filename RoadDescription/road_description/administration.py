@@ -3,6 +3,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import pyogrio
+from pandas import isna
 from pyproj import Transformer
 from shapely import affinity, make_valid
 from shapely.geometry import LineString, Point
@@ -70,17 +71,23 @@ def guangdong_profile(route, catalog, path):
     for level, (layer, names, code) in LAYERS.items():
         crs = pyogrio.read_info(path, layer=layer)['crs']
         bbox = Transformer.from_crs(catalog.crs, crs, always_xy=True).transform_bounds(*projected.bounds)
-        rows = pyogrio.read_dataframe(path, layer=layer, columns=names+([code] if code else []), bbox=bbox, fid_as_index=True).to_crs(catalog.crs)
+        # Some GDAL versions return no features from this FileGDB's spatial
+        # index. Select FIDs by their envelopes, then intersect actual polygons.
+        fids, (xmin, ymin, xmax, ymax) = pyogrio.read_bounds(path, layer=layer)
+        nearby = (xmin <= bbox[2]) & (xmax >= bbox[0]) & (ymin <= bbox[3]) & (ymax >= bbox[1])
+        rows = pyogrio.read_dataframe(path, layer=layer, columns=names+([code] if code else []),
+                                      fids=fids[nearby], fid_as_index=True).to_crs(catalog.crs)
         records = {}
         labels = []
         for fid, row in rows.iterrows():
-            parts = [str(row[n]).strip() if row[n] is not None else '' for n in names]
+            parts = ['' if isna(row[n]) else str(row[n]).strip() for n in names]
             label = '/'.join(parts)
             labels.append(label)
             records.setdefault(label, dict(name=parts[-1], parents=parts[:-1], code=str(row[code]) if code else None, fids=[]))['fids'].append(int(fid))
         rows['label'] = labels
-        rows = rows[rows['label'].map(lambda key: bool(records[key]['name']))].copy()
-        rows.geometry = rows.geometry.map(make_valid)
+        rows = rows.loc[rows['label'].map(lambda key: bool(records[key]['name'])).astype(bool)].copy()
+        if not rows.empty:
+            rows.geometry = rows.geometry.map(make_valid)
         measured = measure_level(projected, rows)
         used = {label for run in measured['runs'] for label in run['labels']}
         profile[level] = dict(**measured, layer=layer, areas={key:records[key] for key in sorted(used)})

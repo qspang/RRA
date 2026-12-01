@@ -142,7 +142,7 @@ export async function reader(host,jid,agent){
     return '<a class="rd-jump" href="'+esc(url.href)+'">'+(toBook?'查看合册原稿中的本节':'打开本节路径描述与审校')+' →</a>';
   }
   function reviewedBook(){
-    if(kind!=='description'||!doc.version||!host.closest('.rd-report')?.querySelector('.rd-book'))return '';
+    if(kind!=='description'||!doc.can_assemble||!host.closest('.rd-report')?.querySelector('.rd-book'))return '';
     let links='';
     if(doc.book){
       const url=base()+'book-',q='?edition='+encodeURIComponent(doc.book.edition);
@@ -218,7 +218,7 @@ export async function reader(host,jid,agent){
     };
     for(const field of [text,find('input')])field.oninput=()=>{find('section').hidden=true;keepDraft();};
     find('[data-use]').onclick=()=>{text.value=find('section p').textContent;find('section').hidden=true;keepDraft();text.focus();};
-    find('form').onsubmit=async e=>{e.preventDefault();const btn=find('[type=submit]');btn.disabled=true;try{const sent=payload();text.readOnly=true;const result=await api(endpoint+'save',sent);sessionStorage.removeItem(slot);if(doc.source===source){doc.version=result.version;doc.book=null;b.text=sent.text.trim();paint();}if(d.open)d.close();document.dispatchEvent(new CustomEvent('rd-revision-change',{detail:jid}));}catch(err){msg.textContent=err.message;}finally{text.readOnly=false;btn.disabled=false;}};
+    find('form').onsubmit=async e=>{e.preventDefault();const btn=find('[type=submit]');btn.disabled=true;try{const sent=payload();text.readOnly=true;const result=await api(endpoint+'save',sent);sessionStorage.removeItem(slot);if(doc.source===source){doc.version=result.version;doc.can_assemble=result.can_assemble;doc.book=null;b.text=sent.text.trim();paint();}if(d.open)d.close();document.dispatchEvent(new CustomEvent('rd-revision-change',{detail:jid}));}catch(err){msg.textContent=err.message;}finally{text.readOnly=false;btn.disabled=false;}};
     const label=document.createElement('label');label.textContent='所在段落';
     const select=document.createElement('select');
     for(const para of sections[section].blocks.filter(x=>x.type==='paragraph')){

@@ -142,12 +142,83 @@
 @media(max-width:480px){.knowledge-pagination{justify-content:center;gap:6px}.knowledge-page-count{width:100%;text-align:center}.knowledge-page-controls{gap:8px}.knowledge-table-wrap{max-height:500px}}
 
 /* Workspace entry points and the shared RRA report reader. */
-.workspace-agents{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 20px}
-.workspace-agent{display:flex;align-items:center;gap:12px;text-align:left;min-width:0;padding:16px}
-.workspace-agent span{flex:1}
-.workspace-agent strong,.workspace-agent small{display:block}
-.workspace-agent small{color:var(--muted);margin-top:4px;white-space:normal}
-.workspace-agent>.icon:first-child{color:var(--green)}
+/* Shared page scale for the overview, correspondence editor and report readers. */
+:root {
+  --workbench-page-padding:clamp(14px, 2vw, 34px);
+  --workbench-page-title-size:30px;
+}
+@media(max-width:920px) {
+  :root {--workbench-page-title-size:24px}
+}
+.main:is([data-view="overview"], [data-view="letters"]) {
+  width:100%;
+  max-width:none;
+  padding:var(--workbench-page-padding);
+}
+.main:is([data-view="overview"], [data-view="letters"]) .pagehead h1 {
+  margin:0 0 6px;
+  font-size:var(--workbench-page-title-size);
+  line-height:1.35;
+}
+.main:is([data-view="overview"], [data-view="letters"]) .subtitle {
+  font-size:15px;
+  line-height:1.6;
+  color:#516b5f;
+}
+.main:is([data-view="overview"], [data-view="letters"]) .project-manager {
+  padding:16px clamp(16px, 2vw, 26px);
+  border:1px solid #cfdfd4;
+  border-inline-start:4px solid #367052;
+  background:#edf4ef;
+}
+.project-manager .project-manager-label {font-size:13px;color:#526c5d;margin-bottom:3px}
+.project-manager .project-manager-name strong {font-size:17px;color:#274634}
+.workspace-agents {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:clamp(12px,1.4vw,22px);
+  margin-bottom:24px;
+}
+.workspace-agent {
+  --tile-bg:#e7f2eb;
+  --tile-ink:#285f47;
+  display:grid;
+  grid-template-columns:1fr auto;
+  justify-items:start;
+  align-content:start;
+  row-gap:18px;
+  min-width:0;
+  padding:clamp(18px,2vw,30px);
+  border:1px solid #cddcd2;
+  border-radius:10px;
+  text-align:left;
+  white-space:normal;
+}
+.workspace-agent[data-page="comparison"] {--tile-bg:#e8f0f4;--tile-ink:#346072}
+.workspace-agent[data-page="compliance"] {--tile-bg:#f3efe3;--tile-ink:#755e34}
+.workspace-agent[data-page="letters"] {--tile-bg:#efebf2;--tile-ink:#675471}
+.workspace-agent-icon {
+  display:grid;
+  place-items:center;
+  width:44px;
+  height:44px;
+  border-radius:11px;
+  color:var(--tile-ink);
+  background:var(--tile-bg);
+}
+.workspace-agent-icon .icon {width:23px;height:23px}
+.workspace-agent>.icon {grid-column:2;grid-row:1;align-self:center;color:#577967}
+.workspace-agent-label {grid-column:1/-1;min-width:0}
+.workspace-agent strong {display:block;font-size:21px;line-height:1.45}
+.workspace-agent small {display:block;margin-top:5px;color:#51695b;font-size:15px;line-height:1.65}
+.workspace-agent:is(:hover,:focus-visible) {background:#f4f8f5;border-color:#84a690}
+@media(max-width:620px) {
+  .workspace-agent {grid-template-columns:auto 1fr auto;align-items:center;column-gap:14px}
+  .workspace-agent-label {grid-column:2;grid-row:1}
+  .workspace-agent>.icon {grid-column:3}
+  .workspace-agent strong {font-size:18px}
+  .workspace-agent small {font-size:14px}
+}
 .rra-evidence,.rra-delivery{margin:16px 0}
 .rra-evidence h3,.rra-delivery h3{margin:0 0 7px;font-size:14px}
 .rra-evidence td,.rra-paper td{max-width:420px;min-width:72px}

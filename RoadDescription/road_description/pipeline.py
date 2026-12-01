@@ -131,9 +131,10 @@ def run(config_path,plan=False,description_only=False):
         narratives={s['id']:n for s,n in zip(facts['schemes'],drafted)}
         write_json(out/'narrative.json',narratives)
         stage('rendering')
-        logo=extract_logo(config['reference_pdf'],root/'assets/reference_header')
         template=root/'templates/route_description_v1.docx'
-        if not template.exists():create_template(template,config,logo)
+        if not template.exists():
+            template=out/'templates/route_description_v1.docx'
+            create_template(template,config,extract_logo(config['reference_pdf'],template.parent/'reference_header'))
         docx=render_docx(config,facts,narratives,figures,out/'路径方案描述_联调样章.docx',template)
         pdf=render_pdf(docx,config.get('soffice',''))
         if pdf['status']=='completed':write_json(out/'layout_review.json',inspect_pdf(pdf['path'],out/'preview'))
@@ -165,7 +166,10 @@ def run(config_path,plan=False,description_only=False):
         if config.get('agents', {}).get('enabled') and not description_only:
             stage('running_agents')
             from report_agents.runner import run_agents
-            state['agents'] = run_agents(config_path,description_ready=True)
+            from report_agents.common.context import load_context
+            measured = {s['id']: s for s in extracted} if config.get('route_source') == 'kml' else None
+            context = load_context(config_path, catalog=catalog, measured_routes=measured)
+            state['agents'] = run_agents(config_path,description_ready=True,context=context)
         write_json(out/'model_calls.json',telemetry())
         if config.get('quality_review',{}).get('enabled') and not description_only:
             stage('reviewing_reports')

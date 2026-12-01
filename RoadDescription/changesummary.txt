@@ -9,8 +9,8 @@ RRA 提交历史与工程交接
 协议征询函             /home/ubnutu/sysu/opt_vv/RRA/ConsultationLetters
 本文件                /home/ubnutu/sysu/opt_vv/RRA/RoadDescription/changesummary.txt
 
-RRA 是本机的检出目录名。GitHub 根目录直接显示 RoadDescription/、ConsultationLetters/ 和已有的 README.md。
-两个模块共用 RRA/.git。在任一模块运行 git status 都可以看到整个仓库的状态，请按实际改动选择要提交的文件。
+RRA 是本机的检出目录名。GitHub 根目录包含 RoadDescription/、ConsultationLetters/、Workbench/ 和 README.md。
+上述目录共用 RRA/.git。在任一模块运行 git status 都可以看到整个仓库的状态，请按实际改动选择要提交的文件。
 其他机器可将仓库克隆到自己选择的位置，以下操作中的 RRA 指那个检出目录。
 
 本机旧入口 /home/ubnutu/sysu/opt_vv/RoadDescription 和 /home/ubnutu/sysu/opt_vv/ConsultationLetters
@@ -89,6 +89,12 @@ RRA 是本机的检出目录名。GitHub 根目录直接显示 RoadDescription/�
   账号与用量在 Workbench/backend 和 dist/session-ui.mjs，工程状态与报告阅读在 Workbench/shared/。
   原有 hash 路由、API 和启动命令继续使用。修改入口及验证方法见 Workbench/README.md。
 
+2026-12-01  工作台界面、报告生成与工程同步
+  总览与征询函沿用比选页的标题和边距。征询函按清单、正文预览和复核记录布局，修复手机端操作菜单超出屏幕的问题。
+  报告端统一启动解释器，调整 GIS 与行政区数据处理、模型审校和任务日志。工作台按工程和版本切换报告，改进工程保存和同步。
+  本地验证：RoadDescription 的 pytest 测试 95 项通过，ConsultationLetters 的 npm test 测试 129 项通过。
+  界面对照图保存在本机 RoadDescription/outputs/联调记录/20261201_工作台界面对照/。
+
 四、Git 提交记录（按拓扑顺序，自早至晚）
 
 ----- Git 提交记录开始 -----
@@ -102,4 +108,5 @@ RRA 是本机的检出目录名。GitHub 根目录直接显示 RoadDescription/�
 2026-11-30  68f10b4  Integrate the consultation letters agent as a standalone module
 2026-12-01  b9002d3  Merge pull request #2 from qspang/codex/consultation-letters
 2026-12-01  3d08ffb  完善路径报告模板、工作台审校合册和三人协作交接说明
+2026-12-01  0c15b41  拆分 Workbench 总台与四个业务页面，更新登录、用量统计和协作说明
 ----- Git 提交记录结束 -----

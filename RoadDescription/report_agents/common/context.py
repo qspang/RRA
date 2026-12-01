@@ -45,7 +45,7 @@ class AgentContext:
                 'confirmation': '输入资料中明确标记已人工确认；程序未代替专业复核'}
 
 
-def load_context(config_path):
+def load_context(config_path, *, catalog=None, measured_routes=None):
     path = Path(config_path).resolve()
     root = config_root(path)
     config = read_json(path)
@@ -65,7 +65,8 @@ def load_context(config_path):
         raise ValueError('插件需要两个ID不同、起终点一致的南北方案')
     from road_description.map_snapshot import bind_snapshot
     map_data = bind_snapshot(read_json(source/'map.json'),[read_json(source/spec['id']/'response.json') for spec in definitions])
-    catalog = Catalog(config['dataset'],map_data,config.get('name_overrides'),source,config.get('supplemental_layers'))
+    if catalog is None:
+        catalog = Catalog(config['dataset'],map_data,config.get('name_overrides'),source,config.get('supplemental_layers'))
     catalog.report_style=config.get('report_style','detailed')
     if config.get('use_satellite') and config.get('basemap_mode')=='browser':
         catalog.basemap_key=('browser-labels:' if config.get('basemap_annotations') else 'browser:')+config['planner_url']
@@ -87,7 +88,14 @@ def load_context(config_path):
             if not config.get(name) or math.dist(endpoint, config[name]) > 1:
                 raise ValueError('报告起终点与实际规划结果不一致')
         responses[sid], chosen[sid] = response, scheme
-        items.append(extract_facts(scheme, catalog, config, sid))
+        if measured_routes is None:
+            items.append(extract_facts(scheme, catalog, config, sid))
+        else:
+            measured = measured_routes[sid]
+            if measured['geometry_hash'] != digest(list(route.coords)):
+                raise ValueError('KML路线已变化，请重新量算地物')
+            # Each plugin assigns figure IDs from its own chapter.
+            items.append(dict(measured, figure_ids=[]))
         archives.append({'scheme_id': sid, 'plan_run_id': response.get('plan_run_id'),
                          'response': str(response_path), 'sha256': file_hash(response_path)})
     pair = pair_schemes(items)

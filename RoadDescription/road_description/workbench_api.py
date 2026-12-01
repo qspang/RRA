@@ -217,11 +217,11 @@ def register(app, manager):
         groups={}
         for key,(plugin,stems) in GROUPS.items():
             files=[]
-            if (out/'agents'/plugin/'result.json').exists():
+            if (out/'agents'/plugin/'result.json').is_file() or (key=='description' and (out/'validation.json').is_file()):
                 for stem in stems:
                     for ext in ('.pdf','.docx'):
                         name=stem+ext
-                        if (out/name).is_file():
+                        if (out/name).is_file() and (out/name).stat().st_size:
                             files.append(name)
             groups[key]=files
         data=read_json(progress) if progress.exists() else {}
@@ -238,4 +238,7 @@ def register(app, manager):
             review = dict(status=result['status'], failed=len(result.get('failed_reviews', [])),
                           blocking=len(result.get('blocking_reviews', [])))
         book=task_reviewed_book(folder,out/(GROUPS['description'][1][0]+'.docx'),out/(GROUPS['assembly'][1][0]+'.docx'))
-        return jsonify(**job,review=review,reviewed_book=book,summary=previews.pop('summary',[]),previews=previews,has_map=(out/'figure_manifest.json').is_file(),stage=data.get('stage'),error=data.get('error'),active=read_json(active).get('active') if active.exists() else None,groups=groups)
+        error = data.get('error') or job.get('failure_reason')
+        if not error and job['status']=='failed':
+            error = '任务生成失败，请查看任务日志。'
+        return jsonify(**job,review=review,reviewed_book=book,summary=previews.pop('summary',[]),previews=previews,has_map=(out/'figures/overview.jpg').is_file(),stage=data.get('stage'),error=error,active=read_json(active).get('active') if active.exists() else None,groups=groups)

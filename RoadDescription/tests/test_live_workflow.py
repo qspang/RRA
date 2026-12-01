@@ -33,7 +33,7 @@ def test_route_pair_rejects_duplicates_and_single_spike():
 
 
 def test_automatic_generation_archives_real_selected_responses_and_keeps_original_config(tmp_path,monkeypatch):
-    config={'planner_url':'http://fake','start':[0,0],'end':[2000,0],'dataset':'dataset','output_dir':'output',
+    config={'planner_url':'http://fake','route_source':'kml','start':[0,0],'end':[2000,0],'dataset':'dataset','output_dir':'output',
             'schemes':[],'request':{},'route_generation':{'enabled':True,'offset_fractions':[.12],
             'min_separation_m':150,'maximum_length_ratio':2},'llm':{'model_id':'before'}}
     path=tmp_path/'config.json';write_json(path,config);original=path.read_bytes()
@@ -55,6 +55,7 @@ def test_automatic_generation_archives_real_selected_responses_and_keeps_origina
     resolved=generate_two_routes(path)
     assert path.read_bytes()==original and Client.count==2
     r=read_json(resolved);assert [s['id'] for s in r['schemes']]==['upper','lower']
+    assert r['route_source']=='planner'
     for sid in ('upper','lower'):
         response=read_json(tmp_path/'output'/sid/'response.json')
         assert response['report_selection']['source_sha256']

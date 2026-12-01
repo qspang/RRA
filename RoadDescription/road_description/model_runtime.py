@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import threading
 import time
+from urllib.parse import urlsplit
 
 import requests
 
@@ -105,6 +106,9 @@ def model_call(config, messages):
     endpoint = base if base.endswith('/chat/completions') else base+'/chat/completions'
     payload = {'model': model, 'messages': messages, 'temperature': config.get('temperature', .1),
                'max_tokens': config.get('max_tokens', 3000)}
+    if urlsplit(base).hostname=='open.bigmodel.cn' and model.lower().startswith('glm-5.3-flash'):
+        # Match the letters client: reserve space for the requested JSON answer.
+        payload.update(thinking={'type':'enabled','clear_thinking':False},reasoning_effort='low')
     if config.get('json_mode', True):
         payload['response_format'] = {'type': 'json_object'}
     started = time.monotonic()
@@ -151,6 +155,7 @@ def model_call(config, messages):
                     if attempt+1 < max_attempts:continue
                     raise ValueError('模型HTTP响应结构无效') from None
                 if choice.get('finish_reason') == 'length':
+                    event['finish_reason'] = 'length'
                     raise ValueError('模型响应被输出token上限截断')
                 content=choice.get('message',{}).get('content')
                 try:
@@ -177,6 +182,8 @@ def model_call(config, messages):
                 hint = 'HTTP 429，服务限流，请检查配额或调低并发'
             elif event.get('transport_error'):
                 hint = '传输异常 ' + event['transport_error']
+            elif event.get('finish_reason') == 'length':
+                hint = f"输出达到 {payload['max_tokens']} Token 上限，未收到完整 JSON"
             else:
                 hint = f"HTTP {status or '未知'}，{type(exc).__name__}"
             print(f"[模型提示] {event['purpose']} 请求失败（{hint}，已尝试 {event['attempts']} 次）。", flush=True)

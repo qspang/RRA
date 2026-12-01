@@ -46,17 +46,29 @@ def crossing_angle(route, reference, station):
 
 def crosses_at(route, reference, point):
     """Four local rays must alternate; a V-shaped tangency is only contact."""
+    px, py = point.x, point.y
+    tolerance = .001
     def rays(geometry):
         angles = []
         for part in line_parts(geometry):
-            coords = list(part.coords)
-            for a,b in zip(coords,coords[1:]):
-                if LineString([a,b]).distance(point) > .001:
+            coords = np.asarray(part.coords)[:, :2]
+            start, end = coords[:-1], coords[1:]
+            # Only segments whose bounding box contains the buffered point can contribute.
+            near = ((np.minimum(start, end) <= (px+tolerance, py+tolerance)) &
+                    (np.maximum(start, end) >= (px-tolerance, py-tolerance))).all(axis=1)
+            for index in np.flatnonzero(near):
+                a, b = start[index], end[index]
+                dx, dy = b-a
+                length_sq = dx*dx + dy*dy
+                if length_sq == 0:
+                    continue
+                fraction = min(1., max(0., ((px-a[0])*dx + (py-a[1])*dy)/length_sq))
+                if math.hypot(px-a[0]-fraction*dx, py-a[1]-fraction*dy) > tolerance:
                     continue
                 for x,y in (a,b):
-                    if math.hypot(x-point.x,y-point.y) <= .001:
+                    if math.hypot(x-px,y-py) <= tolerance:
                         continue
-                    angle = math.atan2(y-point.y,x-point.x) % (2*math.pi)
+                    angle = math.atan2(y-py,x-px) % (2*math.pi)
                     if not any(abs((angle-old+math.pi)%(2*math.pi)-math.pi)<1e-6 for old in angles):
                         angles.append(angle)
         return angles

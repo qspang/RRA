@@ -21,10 +21,11 @@ let requested=validJob(params.get('job'))?params.get('job'):null;
 const lastTask=sessionStorage.getItem('rd-active');
 let selected=requested||(validJob(lastTask)?lastTask:ids[0]), job, error='', timer, seq=0;
 const escape = t => String(t??'').replace(/[&<>"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[k]));
-const section = () => location.hash.slice(1)||'comparison';
+const section = () => location.hash.slice(1)||(shared?'overview':'comparison');
 const escUrl = name => name.split('/').map(encodeURIComponent).join('/');
 async function request(url,options) {
   const response=await fetch(url,options);
+  if(shared && response.status===401){location.reload();throw new Error('登录已过期，请重新登录工作台');}
   const body=await response.json().catch(()=>({}));
   if(!response.ok) throw new Error(body.error || '服务请求失败（HTTP '+response.status+'）');
   return body;
@@ -131,7 +132,9 @@ function draw(){
     history:'<select aria-label="切换报告任务" id="rd-history">'+history+'</select>',
     status:'<div class="rd-status" role="status"><div class="route-status"><small>报告状态</small><strong>'+escape(status)+'</strong>'+escape(groups[current]||'')+'</div>'+metrics+'</div>',
     delivery:deliveryPanel(),
-    error:(error||job?.error?'<p role="alert">'+escape(error||job.error)+'</p>':'')+(error?'<button id="rd-retry">重新读取任务</button>':''),
+    error:(error||job?.error?'<p role="alert">'+escape(error||job.error)+'</p>':'')+
+      (job?.status==='failed'?'<a href="/api/reports/'+selected+'/log" target="_blank" rel="noopener">查看任务日志</a>':'')+
+      (error?'<button id="rd-retry">重新读取任务</button>':''),
     reader:hasReader?'<div id="rd-reading"></div>':'', filesAttributes:hasReader?'':'open',
     cards:visible.map(card).join(''), preview, evidence, map,
     actions:'<div class="rd-actions">'+(canCancel?'<button id="rd-cancel">取消生成</button>':'')+'<button id="rd-demo">返回原工作空间</button></div>'
@@ -179,6 +182,14 @@ async function refresh(){
   try {
     const result=await request('/api/kml-jobs/'+selected);
     if(version!==seq)return;
+    if(shared && ((result.project_id||'')!==(project.id||'') || (result.project_version||'')!==(project.version||''))){
+      ids=ids.filter(id=>id!==selected);
+      localStorage.setItem(slot,JSON.stringify(ids));sessionStorage.removeItem('rd-active');
+      requested=null;selected=null;job=null;error='';listLoaded=true;
+      listError='此报告属于其他工程或版本，请在工程管理中切换，或刷新当前工程的任务列表。';
+      history.replaceState(history.state,'',taskUrl(null,section()));
+      draw();return;
+    }
     job=result;error='';sessionStorage.setItem('rd-active',selected);
     const entry=jobs.get(selected);
     jobs.set(selected,{...entry,id:selected,title:job.title,status:job.status,created_at:job.created_at||entry?.created_at||''});
@@ -193,10 +204,12 @@ document.body.append(dialog);
 dialog.querySelector('#rd-close').onclick=()=>dialog.close();
 dialog.querySelector('form').onsubmit=async e=>{
   e.preventDefault();const button=dialog.querySelector('[type=submit]');button.disabled=true;
+  const submittedProject=project;
   try {
     const files=new FormData(e.target);
     if(project.id){files.set('projectId',project.id);files.set('projectVersion',project.version);}
     const data=await request('/api/kml-jobs',{method:'POST',body:files});
+    if(project!==submittedProject)return;
     ids=[data.id,...ids].slice(0,30);localStorage.setItem(slot,JSON.stringify(ids));dialog.close();enterTask(data.id);
   }catch(err){dialog.querySelector('[role=alert]').textContent=err.message;}finally{button.disabled=false;}
 };
@@ -226,6 +239,7 @@ restore();
 
 document.addEventListener('workspace-project',event=>{
   project=event.detail;
+  if(dialog.open)dialog.close();
   clearTimeout(timer);
   ++seq;
   ids=[];jobs.clear();job=null;requested=null;selected=null;error='';listLoaded=false;

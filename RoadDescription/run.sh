@@ -18,4 +18,9 @@ if [[ ! -f $config ]]; then
   echo '[配置提示] 尚无 configs/config.dapu-kml.json，暂用公开模板。请复制 config.dapu-kml.example.json 为 config.dapu-kml.json，配置数据和 API 后重启。' >&2
   config=configs/config.dapu-kml.example.json
 fi
-exec .venv/bin/python -m road_description.service --config "$config" --jobs outputs/workbench_jobs --port "$port" --workbench
+report_python=${RRA_REPORT_PYTHON:-.venv/bin/python}
+if ! command -v "$report_python" >/dev/null; then
+  echo "找不到报告运行环境 $report_python。请安装 requirements.txt，或通过 RRA_REPORT_PYTHON 指定解释器。" >&2
+  exit 1
+fi
+exec "$report_python" -m road_description.service --config "$config" --jobs outputs/workbench_jobs --port "$port" --workbench

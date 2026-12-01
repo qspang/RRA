@@ -14,3 +14,17 @@ def test_path_coincident_with_boundary_has_no_unique_interior():
     areas=gpd.GeoDataFrame({'label':['A']},geometry=[box(0,0,5,1)])
     result=measure_level(LineString([(0,0),(5,0)]),areas)
     assert result['unresolved_m']==5
+
+
+def test_admin_layer_selection_preserves_place_and_empty_extent(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from road_description import administration
+    path = tmp_path/'district.gpkg'
+    area = gpd.GeoDataFrame({'name':['测试县']}, geometry=[box(0,0,10,10)], crs=3857)
+    area.to_file(path,layer='county',driver='GPKG')
+    monkeypatch.setattr(administration,'LAYERS',{'county':('county',['name'],None)})
+    catalog = SimpleNamespace(offset=(0,0),crs='EPSG:3857',provenance={})
+    inside = administration.guangdong_profile(LineString([(1,2),(8,2)]),catalog,path)['county']
+    assert inside['complete'] and inside['runs'][0]['labels']==['测试县']
+    outside = administration.guangdong_profile(LineString([(11,2),(18,2)]),catalog,path)['county']
+    assert not outside['complete'] and outside['areas']=={} and outside['unresolved_m']==7

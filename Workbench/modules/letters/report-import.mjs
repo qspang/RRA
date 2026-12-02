@@ -1,7 +1,14 @@
+import {versionLabel,lastScheme,rememberScheme,reportKey,workspaceProject} from '../../shared/reports/selection.mjs';
 import {TYPE_LABELS} from '../../../ConsultationLetters/dist/letters-core.mjs';
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 export async function importReportMatters(env,api,input,onApply){
+  const project=workspaceProject();
+  const trigger=document.querySelector('[data-op=import-report]');
+  const stillCurrent=()=>{
+    const current=workspaceProject();
+    return location.hash==='#letters'&&current.id===project.id&&current.version===project.version&&current.generation===project.generation;
+  };
   const query=new URLSearchParams({projectId:input.project.id,projectVersion:input.project.version});
   const request=async path=>{
     const response=await fetch(path);
@@ -10,25 +17,41 @@ export async function importReportMatters(env,api,input,onApply){
     return value;
   };
   const history=await request('/api/kml-jobs/recent?'+query);
-  const jobs=history.jobs.filter(job=>job.has_report);
-  if(!jobs.length){env.toast('当前工程版本暂无已生成报告。请在路径报告页导入南北方案时，选择关联此工程版本。');return;}
+  if(!trigger?.isConnected||!stillCurrent())return;
+  const currentId=sessionStorage.getItem(reportKey(project,'rd-active'))||new URL(location.href).searchParams.get('job');
+  const hasFacts=job=>job.has_facts??job.has_report;
+  const jobs=history.jobs.filter(job=>hasFacts(job)||job.id===currentId);
+  if(!jobs.length){env.toast('当前工程版本暂无可读取的 GIS 事实。请在路径报告页导入多方案或归入已有案例。');return;}
   env.modal('从路径报告导入征询事项',
     '<p>选择当前工程的报告和一个方案，按 GIS 事件准备征询事项。</p><label class="field"><span>报告任务</span><select id="gis-job">'+
-    jobs.map(j=>'<option value="'+esc(j.id)+'">'+esc(j.title)+' · '+esc(j.created_at)+'</option>').join('')+
-    '</select></label><label class="field"><span>本次征询方案</span><select id="gis-scheme"><option value="upper">北方案</option><option value="lower">南方案</option></select></label><p id="gis-error" role="status"></p>',
+    jobs.map(j=>'<option value="'+esc(j.id)+'">'+esc(j.title)+' · '+esc(versionLabel(j))+'</option>').join('')+
+    '</select></label><label class="field"><span>本次征询方案</span><select id="gis-scheme"></select></label><p id="gis-error" role="status"></p>',
     '<button data-action="close">关闭</button><button id="gis-load" class="primary">读取事项与单位候选</button>',true);
-  document.querySelector('#gis-load').onclick=async event=>{
+  const jobSelect=document.querySelector('#gis-job'),schemeSelect=document.querySelector('#gis-scheme');
+  const load=document.querySelector('#gis-load');
+  if(jobs.some(job=>job.id===currentId))jobSelect.value=currentId;
+  const showRoutes=()=>{
+    const job=jobs.find(j=>j.id===jobSelect.value);
+    load.disabled=!hasFacts(job);
+    document.querySelector('#gis-error').textContent=load.disabled?'当前案例尚无 GIS 事实，可稍后再试或手动选择其他案例。':'';
+    const routes=job?.routes?.length?job.routes:[{id:'upper',name:'北方案'},{id:'lower',name:'南方案'}];
+    schemeSelect.replaceChildren(...routes.map(r=>new Option(r.name||({upper:'北方案',lower:'南方案'})[r.id],r.id)));
+    const saved=lastScheme(project,jobSelect.value);
+    if(routes.some(r=>r.id===saved))schemeSelect.value=saved;
+  };
+  showRoutes();jobSelect.onchange=showRoutes;
+  load.onclick=async event=>{
     const button=event.currentTarget,dialog=button.closest('dialog'),message=dialog.querySelector('#gis-error');
     const jid=dialog.querySelector('#gis-job').value,scheme=dialog.querySelector('#gis-scheme').value;
-    button.disabled=true;
+    button.disabled=true;jobSelect.disabled=true;schemeSelect.disabled=true;
     try{
       const data=await request('/api/kml-jobs/'+jid+'/letter-candidates?'+query);
       const route=data.schemes.find(s=>s.id===scheme);
       if(!route)throw Error('此报告缺少所选方案');
       const relations=route.items.map(r=>({...r,projectId:input.project.id,routeId:input.route.id,routeVersion:input.project.version}));
       const matches=await api('/api/v1/letter-resources',{action:'recommend',lettersInput:input,relations});
-      if(button.isConnected&&dialog.open)show(data,route,matches);
-    }catch(error){if(message.isConnected)message.textContent=error.message;}finally{button.disabled=false;}
+      if(button.isConnected&&dialog.open&&stillCurrent())show(data,route,matches);
+    }catch(error){if(message.isConnected)message.textContent=error.message;}finally{button.disabled=false;jobSelect.disabled=false;schemeSelect.disabled=false;}
   };
   function show(data,route,matches){
     const candidates=new Map(matches.items.map(item=>[item.relation.id,item.candidates]));
@@ -49,6 +72,7 @@ export async function importReportMatters(env,api,input,onApply){
     dialog.querySelector('#gis-apply').onclick=async event=>{
       const button=event.currentTarget;button.disabled=true;
       try{
+        if(!stillCurrent())throw Error('工程或页面已切换，请重新打开对应工程的导入窗口。');
         const reviewer=dialog.querySelector('#gis-reviewer').value.trim();
         if(!reviewer||!dialog.querySelector('#gis-confirm').checked)throw Error('请填写核对人员并确认方案与空间关系');
         const additions=[];
@@ -69,6 +93,9 @@ export async function importReportMatters(env,api,input,onApply){
         }
         if(!additions.length)throw Error('请至少选择一个事项');
         await onApply(additions);
+        if(!stillCurrent())return;
+        rememberScheme(project,data.job_id,route.id);
+        document.dispatchEvent(new CustomEvent('rd-imported-case',{detail:{id:data.job_id,projectId:project.id,projectVersion:project.version}}));
         if(dialog.open)dialog.close();
         env.toast('已加入 '+additions.length+' 项征询事项，请补齐单位、专项资料和附件。');
       }catch(error){dialog.querySelector('#gis-error').textContent=error.message;}finally{button.disabled=false;}

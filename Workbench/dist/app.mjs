@@ -24,15 +24,29 @@ let stored;try{stored=JSON.parse(localStorage.getItem('tx-studio-v3')||'null')}c
 let context=initialWorkspace(stored,localStorage),tasks=stored?.tasks||[],config=authRequired?RUNTIME_CONFIG:stored?.config||RUNTIME_CONFIG,projectImported=!!context.project.id;
 const drafts=new Map();
 let projects=initialProjectCatalog(stored,context);
+// The catalog is shared by this account. Each open tab keeps its own selection.
+const tabKey=authRequired?sessionStorage.getItem('active-project'):null;
+let activeEntry=stored;
+if(tabKey!==null){
+ activeEntry=projects.find(entry=>entry.key===tabKey);
+ context=activeEntry?initialWorkspace({...activeEntry,projectImported:true},localStorage):emptyWorkspace();
+ projectImported=!!context.project.id;
+}
 const pageNames={overview:'项目总览',...navigation,rules:'知识与规则',api:'服务与接口'};
 function currentPage(){const name=location.hash.slice(1);return Object.hasOwn(pageNames,name)?name:(authRequired?'overview':'comparison')}
 let page=currentPage(),routeId=context.routes[0]?.id||'',selected=context.routes.map(r=>r.id),weights=stored?.weights||{economy:50,ecology:30,construction:20},issueId=context.issues[0]?.id,issueTab='all',chapter=1,letterIndex=0,busy=false,zoom=1;
-if(context.routes.some(r=>r.id===stored?.routeId)){routeId=stored.routeId;selected=stored.selected?.filter(id=>context.routes.some(r=>r.id===id))||selected;}
+if(context.routes.some(r=>r.id===activeEntry?.routeId)){routeId=activeEntry.routeId;selected=activeEntry.selected?.filter(id=>context.routes.some(r=>r.id===id))||selected;}
 const agentSample=createAgentSample();
 function usesAgentSample(type=page){return config.mode==='demo' && shouldShowAgentSample(context,type)}
 function agentView(type=page){return usesAgentSample(type)?agentSample:{context,routeId,selected,weights,issueId,tasks}}
 function findTask(id){return tasks.find(t=>t.id===id)||agentSample.tasks.find(t=>t.id===id)}
-function persist(){try{projects=rememberProject(projects,context,routeId,selected);localStorage.setItem('tx-studio-v3',JSON.stringify({context,tasks:tasks.slice(0,80),config,weights,projectImported,projects,routeId,selected}));queueWorkspace();return true}catch{toast('浏览器存储空间不足，当前结果请及时导出');return false}}
+function rememberActiveProject(){
+ if(!authRequired)return;
+ const key=projectKey(context);
+ sessionStorage.setItem('active-project',key);
+ sessionStorage.setItem('active-project-generation',databaseSync?.generation(key)||'');
+}
+function persist(){try{projects=rememberProject(projects,context,routeId,selected);localStorage.setItem('tx-studio-v3',JSON.stringify({context,tasks:tasks.slice(0,80),config,weights,projectImported,projects,routeId,selected}));rememberActiveProject();queueWorkspace();return true}catch{toast('浏览器存储空间不足，当前结果请及时导出');return false}}
 function toast(t){$('#toast').textContent=t;$('#toast').classList.add('show');clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>$('#toast').classList.remove('show'),4200)}
 function latest(type=page){const {context,routeId,selected,weights,tasks}=agentView(type);return tasks.find(t=>t.schemaVersion!=='rra-v1'&&t.agentType===type&&t.projectId===context.project.id&&t.projectVersion===context.project.version&&(type==='comparison'?JSON.stringify([...t.routeIds].sort())===JSON.stringify([...selected].sort())&&JSON.stringify(t.result?.weights)===JSON.stringify(weights):t.routeIds.includes(routeId)))}
 function statusTag(t){return t?.status==='cancelled'?'<span class="tag gray">已取消</span>':t?.status==='simulation_completed'?'<span class="tag">模拟流程已完成</span>':t?.status==='confirmed'?'<span class="tag">人工已确认</span>':t?.status==='running'?'<span class="tag blue">生成中</span>':t?.status==='failed'?'<span class="tag amber">生成失败</span>':t?'<span class="tag amber">待人工确认</span>':'<span class="tag gray">尚未生成</span>'}
@@ -41,8 +55,7 @@ function projectIsRunning(project){return tasks.some(t=>t.projectId===project.id
 function projectBar(generationActions=''){
  if(usesAgentSample()){const p=agentSample.context.project;return `<section class="panel agent-sample-context"><div><span class="project-manager-label">样例工程</span><strong>${esc(p.name)}</strong><span class="tag">${esc(p.voltage)}</span></div></section>`;}
  const p=context.project;
- const manage=page==='letters'?`<button type="button" data-action="manage-projects" aria-haspopup="dialog">${icon('folder')}工程管理</button>`:'';
- const projectActions=manage+(generationActions?`<div class="actions letter-generation-actions">${generationActions}</div>`:'');
+ const projectActions=(generationActions?`<div class="actions letter-generation-actions">${generationActions}</div>`:'');
  return `<section class="panel project-manager" aria-label="当前工程"><div class="project-manager-info"><span class="project-manager-label">当前工程</span><div class="project-manager-name">${p.id?`<button class="project-name-button" data-action="project" title="查看工程信息">${icon('folder')}<strong>${esc(p.name)}</strong></button>`:'<strong class="muted">尚未选择工程</strong>'}</div></div>${projectActions?`<div class="project-manager-tools">${projectActions}</div>`:''}</section>`;
 }
 function pageHead(title,sub,buttons=''){return `<div class="pagehead"><div><h1>${title}</h1><div class="subtitle">${sub}</div></div><div class="actions">${buttons}</div></div>`}
@@ -75,7 +88,13 @@ async function clearCurrentProject(){
  unselectProject();
  persist();
 }
+async function requireProjectDatabase(){
+ if(!authRequired)return;
+ await workspaceReady;
+ if(!databaseSync?.enabled)throw new Error('工程目录暂时无法读取，请刷新工作台后重试。');
+}
 async function importLettersInput(input,{selectedIds,createOnly=false}={}){
+ await requireProjectDatabase();
  if(createOnly)assertNewProject(input);
  const next=letterContext(input);validateContext(next);
  if(createOnly&&databaseSync?.enabled){
@@ -87,7 +106,7 @@ async function importLettersInput(input,{selectedIds,createOnly=false}={}){
  const storageKey='tx-letters-v2-'+input.project.id+'-'+input.project.version+'-'+input.route.id;
  localStorage.setItem(storageKey,JSON.stringify({input,selected:selectedIds??input.agreements.filter(a=>a.status!=='已完成').slice(0,30).map(a=>a.id),historyTaskIds:tasks.filter(t=>t.schemaVersion==='letters-v2'&&t.projectId===input.project.id&&t.projectVersion===input.project.version&&t.routeIds.includes(input.route.id)).map(t=>t.id),importToken:crypto.randomUUID()}));
  localStorage.setItem('tx-engineering-import-backup-'+crypto.randomUUID(),JSON.stringify({context,routeId,at:new Date().toISOString()}));
- context=next;projectImported=true;routeId=input.route.id;selected=[routeId];issueId=undefined;persist();await saveWorkspace();render();
+ context=next;projectImported=true;routeId=input.route.id;selected=[routeId];issueId=undefined;persist();await saveWorkspace();rememberActiveProject();render();
 }
 function switchProject(key){
  if(!persist())return false;
@@ -103,6 +122,39 @@ function updateProjectInput(input){
  Object.assign(context.project,input.project);
  const route=context.routes.find(r=>r.id===input.route.id);if(route){route.summary=input.route.summary;route.version=input.route.version;}
  persist();
+}
+function readProjectCatalog(records){
+ const visible=records.filter(r=>!r.hidden&&!r.deleted);
+ projects=visible.map(r=>r.entry);
+ for(const {entry,workingCopies} of visible){
+  const {project,routes}=entry.context;
+  for(const route of routes){
+   const key='tx-letters-v2-'+project.id+'-'+project.version+'-'+route.id;
+   const state=workingCopies?.[route.id];
+   if(state)localStorage.setItem(key,JSON.stringify({...state,importToken:crypto.randomUUID()}));
+   else localStorage.removeItem(key);
+  }
+ }
+}
+async function openProjectList(){
+ if(!authRequired){projectListModal();return;}
+ modal('工程管理','<p role="status" data-project-loading>正在读取工程目录…</p>');
+ const marker=$('[data-project-loading]');
+ const open=()=>marker.isConnected&&$('#dialog').open;
+ try{
+  await requireProjectDatabase();
+  await databaseSync.flush();
+  if(!open())return;
+  const key=projectKey(context),generation=databaseSync.generation(key);
+  const records=await databaseSync.load([],open);
+  if(!open()||!records)return;
+  readProjectCatalog(records);
+  const active=projects.find(p=>p.key===key);
+  if(active&&generation===databaseSync.generation(key)){
+   context=clone(active.context);selected=[...active.selected];routeId=active.routeId;
+  }else if(context.project.id)unselectProject();
+  rememberActiveProject();render();projectListModal();
+ }catch(error){if(open())marker.textContent=error.message;}
 }
 function projectListModal(){
  const entries=rememberProject(projects,context,routeId,selected),active=projectKey(context);
@@ -120,15 +172,16 @@ function projectListModal(){
   </li>`;
  }).join('');
  const routes=context.routes.length>1?`<label class="project-route-field"><span>当前路径</span><select id="route-select" aria-label="当前路径">${context.routes.map(r=>`<option value="${esc(r.id)}" ${r.id===routeId?'selected':''}>${esc(r.name)}</option>`).join('')}</select></label>`:'';
+ const recovery=sessionStorage.getItem('tx-project-conflicts')?'<button type="button" data-action="download-conflicts">下载未合并的工程修改</button>':'';
  const clearSelection=context.project.id?'<button type="button" data-action="unselect-project">取消选择</button>':'';
- modal('工程管理',`<div class="project-list-toolbar"><h3>工程列表</h3><div class="actions">${clearSelection}<button type="button" class="primary" data-action="new-project">${icon('file')}新建工程</button></div></div>
+ modal('工程管理',`<div class="project-list-toolbar"><h3>工程列表</h3><div class="actions">${recovery}${clearSelection}<button type="button" class="primary" data-action="new-project">${icon('file')}新建工程</button></div></div>
   ${rows?`<ul class="project-list" aria-label="工程列表">${rows}</ul>`:'<p class="project-list-empty">暂无工程</p>'}${routes}`, '',true);
 }
 function deleteProjectModal(key){
  const entry=projects.find(item=>item.key===key);
  if(!entry||projectIsRunning(entry.context.project))return;
  const {name,id,version}=entry.context.project;
- modal('删除工程',`<p>确认从数据库删除以下工程及其工作资料？删除后可使用原编号和版本重新导入。</p><div class="project-delete-target"><strong>${esc(name)}</strong><small>${esc(id)} · ${esc(version)}</small></div><div id="modal-error" class="error-msg" role="alert"></div>`,
+ modal('删除工程',`<p>确认从数据库删除以下工程及其工作资料？已有线路案例和成稿将转为未归档，可在报告页重新归入工程。</p><div class="project-delete-target"><strong>${esc(name)}</strong><small>${esc(id)} · ${esc(version)}</small></div><div id="modal-error" class="error-msg" role="alert"></div>`,
   '<button data-action="manage-projects">取消</button><button id="delete-project-submit" class="project-delete-button">确认删除</button>');
  const submit=$('#delete-project-submit'),error=$('#modal-error');
  submit.onclick=async()=>{try{
@@ -232,19 +285,28 @@ function unifiedOverview(){
  return pageHead('项目总览','在同一工程下管理路径报告和协议征询函。',
   `<button class="primary" data-action="import">${icon('upload')}导入工程数据</button>`)+projectBar()+
   `<nav class="workspace-agents" aria-label="四个设计智能体">${cards}</nav>`+
+  (context.project.id?'<section class="panel workspace-cases"><div class="panel-head"><h2 class="panel-title">本工程的线路案例</h2><div class="actions"><button type="button" class="small" data-list>刷新案例</button><button type="button" class="small" data-case-import>导入多方案</button></div></div><div data-project-cases aria-live="polite"></div></section>':'')+
   (context.project.id?taskHistory():'');
 }
 function pageContent(){
  if(config.mode!=='demo'&&page==='overview')return unifiedOverview();
- if(config.mode!=='demo'&&Object.hasOwn(reportPages,page))return pageHead(pageNames[page],'导入南北方案 KML，或选择历史报告继续审阅。')+projectBar();
+ if(config.mode!=='demo'&&Object.hasOwn(reportPages,page))return pageHead(pageNames[page],'在当前工程下导入线路文件，或选择已有案例继续审阅。')+projectBar();
  if(usesAgentSample())return ({comparison,compliance,description}[page])();
- if(!context.project.id&&!['letters','rules','api'].includes(page))return pageHead(pageNames[page],'请先进入“协议征询函”，在工程管理中新建或导入工程资料。')+projectBar()+`<section class="panel"><div class="bodypad"><p>尚未导入工程，导入后开始使用。</p></div></section>`;
+ if(!context.project.id&&!['letters','rules','api'].includes(page))return pageHead(pageNames[page],'请在顶部工程管理中选择、新建或导入工程。')+projectBar()+`<section class="panel"><div class="bodypad"><p>尚未导入工程，导入后开始使用。</p></div></section>`;
  if(context.contextType==='letters'&&page==='overview')return lettersOnlyOverview();
  return ({overview,comparison,compliance,description,letters,rules,api:apiPage}[page])();
 }
 
 function overview(){const pending=tasks.filter(t=>t.status==='awaiting_confirmation'&&t.projectId===context.project.id&&t.projectVersion===context.project.version);return pageHead('项目总览','一个工程上下文，四个智能体协同，连接路径研究与设计成果。',`<button class="primary" data-action="import">${icon('upload')}导入工程数据</button><button class="primary" data-action="nav" data-page="comparison">进入方案比选 ${icon('arrow')}</button>`)+projectBar()+`<div class="metrics">${metric('路径方案',String(context.routes.length).padStart(2,'0'),'条','所有智能体共享工程快照','route')}${metric('可用智能体','04','个','比选 · 合规 · 描述 · 征询','spark')}${metric('待人工确认',String(pending.length).padStart(2,'0'),'项','确认记录随成果保存','clock')}${metric('征询单位',String(context.agreements.length).padStart(2,'0'),'家','来源于协议清单','mail')}</div><div class="agentcards">${Object.entries(AGENTS).map(([k,a])=>`<button class="panel agentcard" data-action="nav" data-page="${k}">${icon(a.icon)}<strong>${a.name}</strong><p>${a.description}</p><small>打开工作区 ${icon('arrow')}</small></button>`).join('')}</div><div class="grid overview-grid"><div>${mapPanel(true)}</div><section class="panel"><div class="panel-head"><div class="panel-title">工程数据与协作</div><span class="tag">${config.mode==='demo'?'演示运行':'服务模式'}</span></div><div class="quick">${icon('database')}<div><b>统一工程对象</b><p>${context.routes.length} 条路径 · ${context.issues.length} 项地物审查事项<br>工程参数与来源版本统一管理</p></div></div><div class="quick">${icon('plug')}<div><b>三个接口，统一调用</b><p>上下文接入 → 智能体任务 → 结果与确认<br>四个智能体共享调用协议</p></div></div><div class="quick">${icon('shield')}<div><b>关键节点人工复核</b><p>缺失数据保留待核，生成草稿留待确认<br>确认动作保留人员、时间与意见</p></div></div><div class="bodypad"><button class="small" data-action="nav" data-page="api">查看接口接入 ${icon('arrow')}</button></div></section></div><div class="heading-line">最近分析任务 <span>当前工程 · ${esc(context.project.version)}</span></div>${taskHistory()}`}
-function taskHistory(){const ts=tasks.filter(t=>t.projectId===context.project.id&&t.projectVersion===context.project.version).slice(0,8);return `<section class="panel"><div class="table-wrap"><table class="task-history"><thead><tr><th>智能体 / 任务</th><th>路径</th><th>创建时间</th><th>状态</th><th>操作</th></tr></thead><tbody>${ts.map(t=>`<tr><td><strong>${esc(t.schemaVersion==='rra-v1'?'RRA 双路径报告':AGENTS[t.agentType]?.name||t.agentType)}</strong><small>${esc(t.id)}</small></td><td>${t.routeIds.map(esc).join('、')}</td><td>${new Date(t.createdAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})}</td><td>${statusTag(t)}</td><td>${t.schemaVersion==='rra-v1'?'<button class="textbtn" data-action="rra-open" data-id="'+esc(t.id)+'">查看报告</button>':'<button class="textbtn" data-action="export" data-id="'+esc(t.id)+'">导出结果</button>'}</td></tr>`).join('')||'<tr><td colspan="5"><div class="empty-inline">尚无分析任务。选择一个智能体开始本轮工作。</div></td></tr>'}</tbody></table></div></section>`}
+function taskHistory(){
+ const archived = new Set();
+ for(const route of context.routes){
+  const key='tx-letters-v2-'+context.project.id+'-'+context.project.version+'-'+route.id;
+  const copy=JSON.parse(localStorage.getItem(key)||'null');
+  for(const id of copy?.historyTaskIds||[])archived.add(id);
+ }
+ const ts=tasks.filter(t=>t.projectId===context.project.id&&t.projectVersion===context.project.version&&!archived.has(t.id)).slice(0,8);
+ return `<section class="panel"><div class="table-wrap"><table class="task-history"><thead><tr><th>智能体 / 任务</th><th>路径</th><th>创建时间</th><th>状态</th><th>操作</th></tr></thead><tbody>${ts.map(t=>`<tr><td><strong>${esc(t.schemaVersion==='rra-v1'?'RRA 双路径报告':AGENTS[t.agentType]?.name||t.agentType)}</strong><small>${esc(t.id)}</small></td><td>${t.routeIds.map(esc).join('、')}</td><td>${new Date(t.createdAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})}</td><td>${statusTag(t)}</td><td>${t.schemaVersion==='letters-v2'?'<button class="textbtn" data-action="export-letter-ledger" data-id="'+esc(t.id)+'">下载本任务台账</button>':t.schemaVersion==='rra-v1'?'<button class="textbtn" data-action="rra-open" data-id="'+esc(t.id)+'">查看报告</button>':'<button class="textbtn" data-action="export" data-id="'+esc(t.id)+'">导出结果</button>'}</td></tr>`).join('')||'<tr><td colspan="5"><div class="empty-inline">尚无分析任务。选择一个智能体开始本轮工作。</div></td></tr>'}</tbody></table></div></section>`}
 function rules(){return legacyRules().replace('<div class="grid datagrid">',knowledgePanel()+'<div class="grid datagrid">')}
 function legacyRules(){return pageHead('工程数据与规则管理','统一维护工程对象、规则与协议模板，支持持续接入新规范。',`<button data-action="download-context">${icon('download')}下载数据模板</button><button class="primary" data-action="import">${icon('upload')}导入工程数据</button>`)+projectBar()+`<div class="grid datagrid"><section class="panel"><div class="panel-head"><div class="panel-title">数据治理与输入对象</div><span class="tag gray">${esc(context.project.version)}</span></div><div class="table-wrap"><table><thead><tr><th>数据对象</th><th>已接入</th><th>状态</th></tr></thead><tbody><tr><td><strong>路径与地物参数</strong></td><td>${context.routes.length} 条路径</td><td><span class="tag">结构化快照</span></td></tr><tr><td><strong>空间约束与审查事项</strong></td><td>${context.issues.length} 项</td><td><span class="tag amber">待复核</span></td></tr><tr><td><strong>协议清单与单位</strong></td><td>${context.agreements.length} 家单位</td><td><span class="tag">可生成草稿</span></td></tr><tr><td><strong>GIS / 图纸资料</strong></td><td>工程地图与补充图层</td><td><span class="tag gray">按报告任务核验</span></td></tr></tbody></table></div><div class="bodypad"><div class="callout">路径报告读取配置的 GIS 地物、行政区、地形和风冰区数据。协议征询函使用工程资料与协议清单，收函单位可结合已维护的单位目录和空间关系确认。</div><div class="heading-line">输入来源与版本</div><dl class="kv"><dt>工程编号</dt><dd>${esc(context.project.id)}</dd><dt>数据日期</dt><dd>${esc(context.project.dataDate)}</dd><dt>当前模式</dt><dd>${context.project.isDemo?'业务演示数据':'用户导入的工程数据'}</dd><dt>存储范围</dt><dd>${config.mode==='demo'?'此浏览器本机':'已配置的接口服务；浏览器保留工作副本'}</dd></dl></div></section><section class="panel"><div class="panel-head"><div class="panel-title">规则与模板包</div><button class="textbtn" data-action="add-rule">${icon('book')}新增规则</button></div>${context.rules.map(r=>`<div class="rule-item"><div class="statusline"><strong>${esc(r.name)}</strong><span class="tag gray">${esc(r.version)}</span></div><p>${esc(r.text)}</p><small>${esc(r.id)} · ${esc(r.source)}</small></div>`).join('')}<div class="bodypad"><div class="limittext">新增条款作为待接入的规则元数据保存。自动执行规则需要后端提供相应计算处理器；不会将自由文本直接当作可执行规则。</div></div></section></div>`}
 function apiPage(){
@@ -260,11 +322,18 @@ function apiPage(){
   `<section class="panel table-panel"><div class="table-wrap"><table><thead><tr><th>服务</th><th>内容</th><th>查看响应</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
 }
 function render(){
- document.body.dataset.letterProjects=JSON.stringify(projects.map(({context:{project:{id,name,version}}})=>({id,name,version})));
+ const {id,name,version}=context.project;
+ const project={id,name,version,generation:databaseSync?.generation(projectKey(context))};
+ const previous=JSON.parse(document.body.dataset.workspaceProject||'{}');
+ document.body.dataset.workspaceProject=JSON.stringify(project);
+ if(id!==previous.id||version!==previous.version||project.generation!==previous.generation){
+  projectSelectionRevision++;
+  document.dispatchEvent(new CustomEvent('workspace-project',{detail:project}));
+ }
  if(page==='letters')preserveLettersMenu(renderPage);else renderPage();
 
 }
-function renderPage(){const current=pageNames[page],section=['rules','api'].includes(page)?'工作基础':'工作空间',shownProject=agentView().context.project;$('#app').innerHTML=`<div class="layout"><aside class="sidebar"><div class="brand"><div class="brandmark">${icon('tower')}</div><div><strong>输电设计工作台</strong><small>TRANSMISSION STUDIO</small></div></div><div class="nav-label">工作空间</div><nav>${['overview',...Object.keys(navigation)].map(k=>`<button data-action="nav" data-page="${k}" class="navitem ${page===k?'active':''}">${icon(k==='overview'?'grid':AGENTS[k].icon)}${pageNames[k]}</button>`).join('')}</nav><div class="navdivider"></div><div class="nav-label">工作基础</div><nav>${['rules','api'].map(k=>`<button data-action="nav" data-page="${k}" class="navitem ${page===k?'active':''}">${icon(k==='rules'?'book':'plug')}${pageNames[k]}</button>`).join('')}</nav><div class="sidebar-bottom"><div class="sys-status"><span class="dot"></span>${config.mode==='demo'?'演示工作空间':'业务服务模式'}<small>${config.mode==='demo'?'本机保存 · 未接入实际智能体':'统一接口 · 关键节点人工复核'}</small></div><div class="user"><div class="avatar">设</div><div>设计人员<small>工程编辑与人工复核</small></div></div></div></aside><div class="workspace"><header class="topbar"><button class="ghost mobile-menu" data-action="menu" aria-label="打开导航">${icon('menu')}</button><div class="breadcrumb"><span>${section}</span>${icon('chevron')}<b>${esc(current)}</b></div><div class="top-tools">${currentAccount?`<span class="account-role" title="${esc(currentAccount.username)}">${esc(currentAccount.displayName)} · ${currentAccount.role==='admin'?'管理员':'普通用户'}</span>${currentAccount.role==='admin'?'<button class="small" data-action="account-admin">用户管理</button>':''}<button class="small" data-action="account-logout">退出登录</button>`:''}<div class="settings-menu"><button class="ghost" data-action="settings" aria-label="设置" title="设置" aria-haspopup="menu" aria-expanded="false" aria-controls="settings-dropdown">${icon('settings')}</button><div id="settings-dropdown" class="settings-dropdown" role="menu" aria-label="设置选项" hidden>${canManageSettings?`<button role="menuitem" data-action="model-settings">${icon('spark')}征询函模型配置</button><button role="menuitem" data-action="report-model-settings">${icon('spark')}路径报告模型配置</button>`:''}${authRequired?'':`<button role="menuitem" data-action="service">${icon('plug')}大模型服务</button>`}${currentAccount?`<button role="menuitem" data-action="account-usage">${icon('database')}Token 使用量</button><button role="menuitem" data-action="account-password">${icon('shield')}修改密码</button>`:''}</div></div></div></header><main class="main" data-view="${esc(page)}">${pageContent()}<footer class="footnote"><span>${shownProject.id?`${icon('folder')}工程 ${esc(shownProject.version)}`:''}</span><span>统一工程对象 · 数值计算与文字生成分离 <span style="margin-left:8px">TRANSMISSION STUDIO / V3.0</span></span></footer></main></div></div>`;if(page==='rules')loadKnowledgePanel({config,context,modal,toast,readonly:!canManageSettings});}
+function renderPage(){const current=pageNames[page],section=['rules','api'].includes(page)?'工作基础':'工作空间',shownProject=agentView().context.project;$('#app').innerHTML=`<div class="layout"><aside class="sidebar"><div class="brand"><div class="brandmark">${icon('tower')}</div><div><strong>输电设计工作台</strong><small>TRANSMISSION STUDIO</small></div></div><div class="nav-label">工作空间</div><nav>${['overview',...Object.keys(navigation)].map(k=>`<button data-action="nav" data-page="${k}" class="navitem ${page===k?'active':''}">${icon(k==='overview'?'grid':AGENTS[k].icon)}${pageNames[k]}</button>`).join('')}</nav><div class="navdivider"></div><div class="nav-label">工作基础</div><nav>${['rules','api'].map(k=>`<button data-action="nav" data-page="${k}" class="navitem ${page===k?'active':''}">${icon(k==='rules'?'book':'plug')}${pageNames[k]}</button>`).join('')}</nav><div class="sidebar-bottom"><div class="sys-status"><span class="dot"></span>${config.mode==='demo'?'演示工作空间':'业务服务模式'}<small>${config.mode==='demo'?'本机保存 · 未接入实际智能体':'统一接口 · 关键节点人工复核'}</small></div><div class="user"><div class="avatar">设</div><div>设计人员<small>工程编辑与人工复核</small></div></div></div></aside><div class="workspace"><header class="topbar"><button class="ghost mobile-menu" data-action="menu" aria-label="打开导航">${icon('menu')}</button><div class="breadcrumb"><span>${section}</span>${icon('chevron')}<b>${esc(current)}</b></div><div class="top-tools"><button class="workspace-project-trigger" data-action="manage-projects" aria-haspopup="dialog" title="${esc(context.project.name||'选择工程')}"><b>工程管理</b><span>${esc(context.project.name||'选择工程')}</span></button>${currentAccount?`<span class="account-role" title="${esc(currentAccount.username)}">${esc(currentAccount.displayName)} · ${currentAccount.role==='admin'?'管理员':'普通用户'}</span>${currentAccount.role==='admin'?'<button class="small" data-action="account-admin">用户管理</button>':''}<button class="small" data-action="account-logout">退出登录</button>`:''}<div class="settings-menu"><button class="ghost" data-action="settings" aria-label="设置" title="设置" aria-haspopup="menu" aria-expanded="false" aria-controls="settings-dropdown">${icon('settings')}</button><div id="settings-dropdown" class="settings-dropdown" role="menu" aria-label="设置选项" hidden>${canManageSettings?`<button role="menuitem" data-action="model-settings">${icon('spark')}征询函模型配置</button><button role="menuitem" data-action="report-model-settings">${icon('spark')}路径报告模型配置</button>`:''}${authRequired?'':`<button role="menuitem" data-action="service">${icon('plug')}大模型服务</button>`}${currentAccount?`<button role="menuitem" data-action="account-usage">${icon('database')}Token 使用量</button><button role="menuitem" data-action="account-password">${icon('shield')}修改密码</button>`:''}</div></div></div></header><main class="main" data-view="${esc(page)}">${pageContent()}<footer class="footnote"><span>${shownProject.id?`${icon('folder')}工程 ${esc(shownProject.version)}`:''}</span><span>统一工程对象 · 数值计算与文字生成分离 <span style="margin-left:8px">TRANSMISSION STUDIO / V3.0</span></span></footer></main></div></div>`;if(page==='rules')loadKnowledgePanel({config,context,modal,toast,readonly:!canManageSettings});}
 function modal(title,body,footer='',wide=false){
  const d=$('#dialog');
  d.className='modal'+(wide?' wide':'');
@@ -274,7 +343,18 @@ function modal(title,body,footer='',wide=false){
  const focused=document.activeElement;
  if(d.contains(focused))focused.blur();
 }
-function go(p){page=p;location.hash=p;render();window.scrollTo({top:0,behavior:'smooth'})}
+function closePageDialogs(){
+ for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
+}
+function go(p){
+ if(page!==p){
+  closePageDialogs();
+  const url=new URL(location.href);
+  for(const key of ['doc','at','chapter'])url.searchParams.delete(key);
+  url.hash=p;history.pushState(null,'',url);
+ }
+ page=p;render();window.scrollTo({top:0,behavior:'smooth'});
+}
 async function request(path,body,{timeout=30000}={}){if(config.mode==='demo')return demoRequest(path,body);const url=(config.baseUrl||location.origin).replace(/\/$/,'')+path;const res=await fetch(url,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined,credentials:'same-origin',signal:AbortSignal.timeout(timeout)});if(res.status===401&&authRequired)location.reload();let v;try{v=await res.json()}catch{throw new Error(`服务返回非 JSON 响应（HTTP ${res.status}）`)}if(!res.ok||v.error)throw new Error(v.error?.message||v.error||`HTTP ${res.status}`);return v;}
 const contexts=new Map();
 async function demoRequest(path,b){if(path==='/api/v1/context'){validateContext(b);const id='CTX-'+Date.now();contexts.set(id,clone(b));return {contextId:id,projectId:b.project.id,version:b.project.version,mode:'demo'}}if(path==='/api/v1/tasks'){const c=contexts.get(b.contextId);if(!c)throw new Error('工程上下文不存在');const t=makeTask(c,b.agentType,b.routeIds,b.weights);tasks.unshift(t);persist();return t}const t=tasks.find(t=>path.endsWith('/'+t.id));if(!t)throw new Error('任务不存在');if(b.action==='status')return clone(t);if(b.action==='confirm'){confirmTask(t,b);persist();return clone(t)}throw new Error('未知操作')}
@@ -303,7 +383,7 @@ function download(name,content,mime='text/plain;charset=utf-8'){const url=URL.cr
 function report(t){const {context}=agentView(t.agentType);let text=`# ${t.result.title}\n\n工程：${context.project.name}\n任务：${t.id}\n快照：${t.projectVersion}\n状态：${t.status}\n运行模式：${t.mode==='demo'?'模板演示':'业务服务'}\n\n`;if(t.result.text)text+=t.result.text+'\n\n';if(t.result.chapters)text+=t.result.chapters.map(c=>`## ${c.title}\n\n${c.text}`).join('\n\n');if(t.result.ranked)text+='## 指标表\n\n路径 | 估算万元 | 评分 | 推荐资格\n---|---:|---:|---\n'+t.result.ranked.map(r=>`${r.name} | ${r.calc.total} | ${r.score} | ${r.eligible?'参与推荐':'红线待核实'}`).join('\n')+'\n\n';if(t.result.descriptions)text+='## 前置路径描述\n\n'+t.result.descriptions.map(d=>`### ${d.routeId}\n${d.text}`).join('\n\n');if(t.result.letters)text+=t.result.letters.map(l=>l.text).join('\n\n---\n\n');if(t.confirmations.length)text+='\n\n## 人工确认记录\n'+t.confirmations.map(c=>`${c.reviewer} / ${c.at}\n${c.note}`).join('\n\n');return text+'\n\n本成果为辅助设计草稿。实际附件、有效规范条款与工程事实须由设计人员核实。'}
 function csv(rows){return '\ufeff'+rows.map(r=>r.map(v=>'"'+String(/^[=+@\-\t\r]/.test(String(v))?'\''+v:v).replace(/"/g,'""')+'"').join(',')).join('\r\n')}
 function confirmModal(t){if(t?.schemaVersion==='letters-v2'){go('letters');toast('请在函件预览中逐函复核');return}if(!t)return toast('请先生成分析结果');if(t.source&&t.source!==(config.mode==='demo'?'browser':(config.baseUrl||location.origin)))return toast('此任务由其他连接生成，请切换回原服务后确认');if(t.status==='confirmed'){modal('人工确认记录',t.confirmations.map(c=>`<div class="checkcard"><b>${esc(c.reviewer)} · ${new Date(c.at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})}</b>${esc(c.note)}</div>`).join(''));return}const edit=$('#chapter-editor')?.value??drafts.get(t.id);modal('提交人工复核',`<p>确认 ${esc(AGENTS[t.agentType].name)} 的当前草稿。资料缺项仍会保留；此操作记录复核意见，不自动消除风险。</p><label class="field"><span>复核人员 *</span><input id="reviewer" type="text" maxlength="60" placeholder="请输入复核人员姓名"></label><label class="field"><span>复核意见 *</span><textarea class="formfield" id="review-note" maxlength="3000" placeholder="填写确认范围、保留意见与后续处理要求"></textarea></label><label class="checklabel"><input type="checkbox" id="review-check">我已核对当前路径、工程快照与结果中的风险提示</label><div id="modal-error" class="error-msg" role="alert"></div>`,`<button data-action="close">取消</button><button class="primary" id="confirm-submit">${icon('check')}保存确认记录</button>`);$('#confirm-submit').onclick=async()=>{try{if(!$('#review-check').checked)throw new Error('请先核对并勾选确认项');const b={action:'confirm',note:$('#review-note').value,reviewer:$('#reviewer').value,expectedRevision:t.revision,...(edit!==undefined&&t.agentType==='description'?{editedText:edit}:{})};if(!b.note.trim()||!b.reviewer.trim())throw new Error('请填写复核人员和复核意见');$('#confirm-submit').disabled=true;const nt=t.isSample?confirmTask(clone(t),b):await request('/api/v1/tasks/'+encodeURIComponent(t.id),b);nt.source=t.source;if(t.isSample)agentSample.tasks=agentSample.tasks.map(x=>x.id===nt.id?nt:x);else{tasks=tasks.map(x=>x.id===nt.id?nt:x);persist();}$('#dialog').close();render();toast('人工确认记录已保存')}catch(e){$('#modal-error').textContent=e.message;$('#confirm-submit').disabled=false}}}
-async function importFile(file,{newProject=false}={}){if(!file)return;try{if(file.size>2*1024*1024)throw new Error('JSON 文件不能超过 2MB');const c=JSON.parse(await file.text());if(c.schemaVersion==='letters-v2'||(c.contextType==='letters'&&c.routes?.length===1)){const input=readLettersDocument(c);await importLettersInput(input,{selectedIds:[],createOnly:newProject});$('#dialog').close();toast(`工程导入成功：${input.agreements.length} 条协议，请勾选本次需要起草的单位`);return}validateContext(c);if(newProject)assertNewProject(c);if(context.project.id===c.project.id&&context.project.version===c.project.version&&JSON.stringify(context)!==JSON.stringify(c))throw new Error('同一工程的数据已变化，请更新 project.version 后重新导入');if(!persist())throw new Error('当前工程保存失败，请释放浏览器存储空间后重试');replaceEngineeringLetters(c,tasks,localStorage);context=clone(c);projectImported=true;selected=c.routes.map(r=>r.id);routeId=selected[0];issueId=c.issues[0]?.id;persist();$('#dialog').close();render();toast(`工程导入成功：${c.routes.length} 条路径`)}catch(e){$('#modal-error').textContent='导入失败：'+e.message}}
+async function importFile(file,{newProject=false}={}){if(!file)return;const form=$('#context-file');try{await requireProjectDatabase();if(!form?.isConnected||!form.closest('dialog')?.open)return;if(file.size>2*1024*1024)throw new Error('JSON 文件不能超过 2MB');const c=JSON.parse(await file.text());if(c.schemaVersion==='letters-v2'||(c.contextType==='letters'&&c.routes?.length===1)){const input=readLettersDocument(c);await importLettersInput(input,{selectedIds:[],createOnly:newProject});$('#dialog').close();toast(`工程导入成功：${input.agreements.length} 条协议，请勾选本次需要起草的单位`);return}validateContext(c);if(newProject)assertNewProject(c);if(context.project.id===c.project.id&&context.project.version===c.project.version&&JSON.stringify(context)!==JSON.stringify(c))throw new Error('同一工程的数据已变化，请更新 project.version 后重新导入');if(!persist())throw new Error('当前工程保存失败，请释放浏览器存储空间后重试');replaceEngineeringLetters(c,tasks,localStorage);context=clone(c);projectImported=true;selected=c.routes.map(r=>r.id);routeId=selected[0];issueId=c.issues[0]?.id;persist();await saveWorkspace();rememberActiveProject();$('#dialog').close();render();toast(`工程导入成功：${c.routes.length} 条路径`)}catch(e){if(form?.isConnected)$('#modal-error').textContent='导入失败：'+e.message}}
 function serviceModal(){modal('大模型服务',`<p>演示模式在此浏览器运行模板与确定性计算；服务模式调用三个统一接口。服务认证和模型密钥应由后端管理。</p><div class="mode-options"><label><input type="radio" name="mode" value="demo" ${config.mode==='demo'?'checked':''}>浏览器演示模式</label><label><input type="radio" name="mode" value="live" ${config.mode==='live'?'checked':''}>连接业务服务</label></div><label class="field"><span>业务服务基础地址</span><input type="url" id="base-url" value="${esc(config.baseUrl)}" placeholder="https://your-gateway.example.com"><small>前后端独立运行：本机后端地址 http://127.0.0.1:4318。跨域网关须允许本站来源。</small></label><div id="modal-error" class="error-msg" role="alert"></div>`,`<button data-action="close">取消</button><button class="primary" id="save-service">保存配置</button>`);$('#save-service').onclick=()=>{try{const mode=$('input[name=mode]:checked').value,baseUrl=$('#base-url').value.trim().replace(/\/$/,'');if(baseUrl){const u=new URL(baseUrl);if(!['https:','http:'].includes(u.protocol)||u.username||u.password||u.search||u.hash||u.pathname!=='/')throw new Error('请填写不含凭据、路径或参数的服务源地址');if(u.protocol==='http:'&&!['localhost','127.0.0.1'].includes(u.hostname))throw new Error('远程服务须使用 HTTPS')}config={mode,baseUrl};persist();$('#dialog').close();render();toast('服务配置已保存')}catch(e){$('#modal-error').textContent=e.message}}}
 function closeSettingsMenu(){const menu=$('#settings-dropdown');if(menu)menu.hidden=true;$('[data-action="settings"]')?.setAttribute('aria-expanded','false')}
 function toggleSettingsMenu(){const menu=$('#settings-dropdown');if(!menu)return;menu.hidden=!menu.hidden;$('[data-action="settings"]')?.setAttribute('aria-expanded',String(!menu.hidden))}
@@ -322,8 +402,15 @@ const actions={
  'account-password':()=>changeAccountPassword(modal),
  'account-logout':()=>logOut().catch(error=>toast(error.message)),
  'rra-start':()=>document.querySelector('.rd-import')?.click(),
+ 'export-letter-ledger':async b=>{
+  b.disabled=true;
+  try{
+   const file=await request('/api/v1/tasks/'+encodeURIComponent(b.dataset.id),{action:'export',format:'xlsx'});
+   const link=document.createElement('a');link.href=file.url;link.download=file.name;link.click();
+  }catch(error){toast(error.message);}finally{b.disabled=false;}
+ },
  'rra-open':b=>{const task=findTask(b.dataset.id);if(task)go(task.agentType);},
- 'manage-projects':projectListModal,'new-project':()=>newProjectModal(true),
+ 'manage-projects':openProjectList,'new-project':()=>newProjectModal(true),
  'select-project':b=>{if(switchProject(b.dataset.key)){$('#dialog').close();$('[data-action="manage-projects"]')?.focus();}},
  'unselect-project':()=>{if(!persist())return;unselectProject();persist();$('#dialog').close();render();},
  'edit-listed-project':b=>editListedProject(b.dataset.key),'delete-listed-project':b=>deleteProjectModal(b.dataset.key),
@@ -333,6 +420,7 @@ const actions={
  formula:()=>modal('确定性计算口径',`<div class="checkcard"><b>费用估算（万元）</b>线路费用 = 路径长度（km）× 综合单价（万元/km）<br>拆迁费用 = 拆迁面积（m²）× 补偿单价（万元/m²）<br>跨越费用 = 跨越处数 × 单项费用（万元/处）<br>总费用 = 线路费用 + 拆迁费用 + 跨越费用</div><div class="checkcard"><b>演示评分（0–100 分）</b>经济分 = 100 × 当前最小总费用 / 本方案总费用<br>生态分 = max(0, 100 − 林地公里数 × 2 − 敏感点 × 8)<br>施工分 = max(0, 100 − 跨越处数 × 4 − 杆塔数 × 0.12)<br>综合分 = 三项评分按设定权重加权求和</div><p>红线交叉大于 0 的路径保留展示，但不参与推荐。上述价格、扣分系数与权重仅为演示计算口径，不代表审定造价或规范标准。</p>`, '',true),
  weights:()=>{const currentWeights=agentView('comparison').weights;modal('比选权重设置',`<p>三个维度权重合计须为 100%。修改后需重新运行比选，新任务保留本轮权重。</p><div class="field-row">${[['economy','综合经济'],['ecology','生态影响'],['construction','施工条件']].map(([k,n])=>`<label class="field"><span>${n} / %</span><input type="number" id="w-${k}" min="0" max="100" value="${currentWeights[k]}"></label>`).join('')}</div><div id="modal-error" class="error-msg" role="alert"></div>`,`<button data-action="close">取消</button><button class="primary" id="save-weights">保存权重</button>`);$('#save-weights').onclick=()=>{const w=Object.fromEntries(Object.keys(currentWeights).map(k=>[k,Number($('#w-'+k).value)]));if(Object.values(w).some(x=>!Number.isFinite(x)||x<0||x>100)||Object.values(w).reduce((a,b)=>a+b,0)!==100){$('#modal-error').textContent='请确保权重为 0–100 之间的数值，且合计为 100%';return}if(usesAgentSample('comparison'))agentSample.weights=w;else{weights=w;persist();}$('#dialog').close();render();toast('权重已保存，请重新运行比选')}} ,
  import:()=>newProjectModal(),
+ 'download-conflicts':()=>download('未合并的工程修改.json',sessionStorage.getItem('tx-project-conflicts'),'application/json;charset=utf-8'),
  'download-context':()=>download('工程上下文示例.json',JSON.stringify(SAMPLE,null,2),'application/json;charset=utf-8'),
  'add-rule':()=>{modal('新增规则元数据',`<p>新增规则随新的工程快照保存。正式规范条款请补充有效来源；自动校验需要后端绑定对应处理器。</p><label class="field"><span>规则名称 *</span><input id="rule-name" type="text" maxlength="100"></label><label class="field"><span>规则内容 *</span><textarea id="rule-text" class="formfield" maxlength="2000"></textarea></label><label class="field"><span>来源 / 条款编号 *</span><input id="rule-source" type="text" maxlength="200"></label><div id="modal-error" class="error-msg" role="alert"></div>`,`<button data-action="close">取消</button><button class="primary" id="save-rule">保存至新快照</button>`);$('#save-rule').onclick=()=>{const name=$('#rule-name').value.trim(),text=$('#rule-text').value.trim(),source=$('#rule-source').value.trim();if(!name||!text||!source){$('#modal-error').textContent='请填写规则名称、内容与来源';return}context.rules.push({id:'R-'+Date.now(),name,text,source,version:'v1.0',kind:'待接入规则'});context.project.version=context.project.version.split('+')[0]+'+'+Date.now();persist();$('#dialog').close();render();toast('规则元数据已保存，工程快照已更新')}},
  export:b=>{const t=findTask(b.dataset.id);if(t)download(`${AGENTS[t.agentType].name}_${t.id}.md`,report(t),'text/markdown;charset=utf-8')},'export-table':()=>{const {context}=agentView('comparison');download('路径方案指标.csv',csv([['路径方案','长度km','杆塔基','林地km','拆迁m²','敏感点','红线','费用万元'],...context.routes.map(r=>[r.name,r.length,r.towers,r.forest,r.demolition,r.sensitive,r.redline,calculate(r).total])]),'text/csv;charset=utf-8')},
@@ -345,20 +433,35 @@ document.addEventListener('click',e=>{if(e.target.closest('#letter-agreement-sea
 document.addEventListener('input',e=>{if(e.target.id==='letter-agreement-search'&&!e.isComposing)searchLetterAgreements(e.target.value);if(e.target.id==='chapter-editor'){const t=latest('description');if(t)drafts.set(t.id,e.target.value)}});
 document.addEventListener('change',e=>{if(e.target.matches('.route-checkbox')){const id=e.target.dataset.route;if(usesAgentSample())agentSample.selected=e.target.checked?[...new Set([...agentSample.selected,id])]:agentSample.selected.filter(x=>x!==id);else selected=e.target.checked?[...new Set([...selected,id])]:selected.filter(x=>x!==id);render()}if(e.target.id==='route-select'){routeId=e.target.value;issueId=context.issues.find(i=>i.routeIds.includes(routeId))?.id;letterIndex=0;persist();render()}});
 document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('g[data-action]')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}))}});
-window.addEventListener('hashchange',()=>{const p=currentPage();if(p!==page){page=p;render()}});
+function restorePage(){const p=currentPage();if(p!==page){closePageDialogs();page=p;render();}}
+window.addEventListener('hashchange',restorePage);
+window.addEventListener('popstate',restorePage);
 let databaseSync;
+let projectSelectionRevision=0;
 function queueWorkspace(){if(config.mode!=='demo')databaseSync?.enqueue(projectRecords(rememberProject(projects,context,routeId,selected),localStorage));}
 async function saveWorkspace(){queueWorkspace();await databaseSync?.flush();}
 async function loadDatabaseWorkspace(){
  if(config.mode==='demo')return;
+ const bookmark=new URL(location.href),jobId=bookmark.searchParams.get('job');
+ const selectionRevision=projectSelectionRevision;
  try{
-  databaseSync=createDatabaseSync({request,storage:localStorage,onError:error=>toast(error.message)});
+  databaseSync=createDatabaseSync({request,storage:localStorage,drafts:sessionStorage,onError:error=>toast(error.message)});
   const records=await databaseSync.load(projectRecords(projects,localStorage));
   if(!records)return;
   const activeKey=projectKey(context);
-  projects=records.filter(r=>!r.hidden&&!r.deleted).map(r=>r.entry);
-  for(const record of records.filter(r=>!r.hidden&&!r.deleted))for(const [id,state] of Object.entries(record.workingCopies||{}))localStorage.setItem('tx-letters-v2-'+record.entry.context.project.id+'-'+record.entry.context.project.version+'-'+id,JSON.stringify({...state,importToken:crypto.randomUUID()}));
-  const activeProject=projects.find(p=>p.key===activeKey);
+  readProjectCatalog(records);
+  let activeProject=projects.find(p=>p.key===activeKey);
+  const lastGeneration=sessionStorage.getItem('active-project-generation');
+  if(activeKey===tabKey&&lastGeneration&&databaseSync.generation(activeKey)!==lastGeneration)activeProject=null;
+  // Resolve a shared report link against the accessible catalog, including after a fresh login.
+  if(/^[a-f0-9]{32}$/.test(jobId||'')&&selectionRevision===projectSelectionRevision){
+   const owner=await request('/api/kml-jobs/'+jobId+'/project').catch(()=>null);
+   if(selectionRevision===projectSelectionRevision&&location.href===bookmark.href&&owner?.project_id){
+    activeProject=projects.find(({context:{project}})=>project.id===owner.project_id&&project.version===owner.project_version)||activeProject;
+   }else if(selectionRevision!==projectSelectionRevision){
+    activeProject=projects.find(p=>p.key===projectKey(context));
+   }
+  }
   if(activeProject){context=clone(activeProject.context);routeId=activeProject.routeId;selected=activeProject.selected;projectImported=true;}
   else if(context.project.id)unselectProject();
   const remote=await request('/api/v1/tasks');tasks=remote.tasks;persist();render();
@@ -366,7 +469,7 @@ async function loadDatabaseWorkspace(){
 }
 attachDialogBackdropClose($('#dialog'));
 render();
-loadDatabaseWorkspace();
+export const workspaceReady=loadDatabaseWorkspace();
 
 document.addEventListener('focusin',e=>{if(!e.target.closest('.settings-menu'))closeSettingsMenu()});
 document.addEventListener('keydown',e=>{

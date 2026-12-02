@@ -100,3 +100,7 @@
 .rd-toc-link{width:100%;text-align:left;background:#f4f8f5;border:1px solid #cbd9d0;border-radius:5px;padding:8px 12px}
 .rd-reviewed{display:flex;flex-wrap:wrap;align-items:center;gap:10px;background:#edf5ef;padding:12px;border-radius:6px;margin:10px 0}
 .rd-reviewed [role=status]{flex-basis:100%}.rd-reviewed [role=status]:empty{display:none}
+
+.rd-review-notes {margin:8px 0 14px;color:#344a3d}
+.rd-review-notes summary {cursor:pointer;font-weight:600}
+.rd-review-notes li p {margin:4px 0 10px}

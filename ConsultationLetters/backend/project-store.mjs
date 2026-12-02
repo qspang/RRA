@@ -18,7 +18,21 @@ export function validateProjectRecord(record){
 export async function projectStore(repository){
  if(!repository.pool)return null;
  const pool=repository.pool;
+ // Remember retired keys so legacy reports without a generation cannot bind to a recreated project.
+ await pool.query('CREATE TABLE IF NOT EXISTS tx_retired_project_keys (id text PRIMARY KEY)');
+ async function retire(statement,body){
+  const result=await pool.query(`WITH retired AS (${statement} RETURNING id, revision),
+   remembered AS (INSERT INTO tx_retired_project_keys SELECT id FROM retired ON CONFLICT DO NOTHING)
+   SELECT revision FROM retired`,[body.key,body.expectedRevision,body.expectedGeneration||'']);
+  if(!result.rowCount)throw conflict();
+  return result.rows[0].revision;
+ }
  return {
+  async reportScopes(){
+   return (await pool.query(`SELECT p.id AS key, COALESCE(p.payload->>'generation','') AS generation,
+    (r.id IS NULL) AS legacy FROM tx_projects p LEFT JOIN tx_retired_project_keys r ON r.id=p.id
+    WHERE COALESCE(p.payload->>'hidden','false')='false' AND COALESCE(p.payload->>'deleted','false')='false'`)).rows;
+  },
   async list(){return (await pool.query('SELECT id,revision,payload FROM tx_projects ORDER BY updated_at')).rows.map(row=>({...row.payload,key:row.id,revision:row.revision}));},
   async save(body){
    const id=validateProjectRecord(body),c=await pool.connect();
@@ -34,14 +48,12 @@ export async function projectStore(repository){
   },
   async reset(body){
    if(typeof body.key!=='string')throw new Error('工程编号无效');
-   const row=(await pool.query("UPDATE tx_projects SET payload=jsonb_set(payload,'{hidden}','true'),revision=revision+1,updated_at=now() WHERE id=$1 AND revision=$2 AND COALESCE(payload->>'generation','')=$3 RETURNING revision",[body.key,body.expectedRevision,body.expectedGeneration||''])).rows[0];
-   if(!row)throw conflict();
-   return {key:body.key,revision:row.revision};
+   const revision=await retire("UPDATE tx_projects SET payload=jsonb_set(payload,'{hidden}','true'),revision=revision+1,updated_at=now() WHERE id=$1 AND revision=$2 AND COALESCE(payload->>'generation','')=$3",body);
+   return {key:body.key,revision};
   },
   async remove(body){
    if(typeof body.key!=='string')throw new Error('工程编号无效');
-   const result=await pool.query("DELETE FROM tx_projects WHERE id=$1 AND revision=$2 AND COALESCE(payload->>'generation','')=$3 RETURNING id",[body.key,body.expectedRevision,body.expectedGeneration||'']);
-   if(!result.rowCount)throw conflict();
+   await retire("DELETE FROM tx_projects WHERE id=$1 AND revision=$2 AND COALESCE(payload->>'generation','')=$3",body);
    return {key:body.key,deleted:true};
   }
  };

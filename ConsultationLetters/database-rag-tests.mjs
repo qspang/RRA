@@ -66,3 +66,35 @@ test('历史发函建立索引前去除联系人、手机、座机、地址与�
  const result=historicalIndexText(text);assert.match(result,/净空/);assert.match(result,/线路路径图/);
  for(const value of ['测试甲','测试乙','张某','13800138000','12345678','测试路','qa@example.com'])assert.ok(!result.includes(value));
 });
+
+test('刷新旧标签页不会用过期目录覆盖另一窗口的编辑，刷新前待保存的修改仍按原版本恢复',async()=>{
+ const old=fixture(),updated=structuredClone(old),shared=storage(),tab=storage();
+ updated.entry.context.project.name='新工程名';
+ let current={...old,key:old.entry.key,revision:1,generation:'g'},writes=0;
+ const request=async(_,body)=>{
+  if(!body)return {engine:'postgresql',records:[structuredClone(current)]};
+  assert.equal(body.expectedRevision,current.revision);
+  current={...current,...structuredClone(body),revision:current.revision+1};
+  writes++;return {revision:current.revision,generation:'g'};
+ };
+ const open=drafts=>createDatabaseSync({request,storage:shared,drafts});
+ const first=open(tab),second=open(storage());
+ await first.load([]);await second.load([]);
+ second.enqueue([updated]);await second.flush();
+ assert.equal((await open(tab).load([old]))[0].entry.context.project.name,'新工程名');
+ assert.equal(writes,1);
+ const editor=open(tab);await editor.load([updated]);
+ const pending=structuredClone(updated);pending.entry.context.project.name='尚待同步';
+ editor.enqueue([pending]);
+ // A reload may find a different shared local cache than this tab's edit.
+ assert.equal((await open(tab).load([old]))[0].entry.context.project.name,'尚待同步');
+ assert.equal(writes,2);
+ const stale=storage(),oldEditor=open(stale);await oldEditor.load([]);
+ const change=structuredClone(pending);change.entry.context.project.name='待人工合并';
+ oldEditor.enqueue([change]);
+ current.revision++;current.entry.context.project.name='另一位已更新';
+ const after=await open(stale).load([old]);
+ assert.equal(after[0].entry.context.project.name,'另一位已更新');
+ assert.equal(JSON.parse(stale.getItem('tx-project-conflicts'))[0].entry.context.project.name,'待人工合并');
+ assert.equal(writes,2);
+});

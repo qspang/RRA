@@ -192,27 +192,45 @@ def report_scheme(response, config, root, map_data):
     from pyproj import Transformer
     from .io import file_hash
     path = Path(root) / response['source']
-    if response.get('input_type') != 'supplied_kml' or file_hash(path) != response['sha256']:
-        raise ValueError('KML来源或文件哈希不匹配')
-    coord = ElementTree.parse(path).findall('.//{*}LineString/{*}coordinates')
-    if len(coord) != 1:
-        raise ValueError('每个候选方案必须提供一条连续KML线')
+    if response.get('input_type') not in ('supplied_kml', 'supplied_geojson') or file_hash(path) != response['sha256']:
+        raise ValueError('线路来源或文件哈希不匹配')
+    if response['input_type'] == 'supplied_geojson':
+        import json
+        data = json.loads(path.read_text(encoding='utf-8-sig'))
+        if isinstance(data, dict) and data.get('type') == 'FeatureCollection':
+            features = data.get('features')
+            if not isinstance(features, list) or len(features) != 1:
+                raise ValueError('每个 GeoJSON 文件请提供一条线路')
+            data = features[0]
+        if isinstance(data, dict) and data.get('type') == 'Feature':
+            data = data.get('geometry')
+        if not isinstance(data, dict) or data.get('type','LineString') != 'LineString':
+            raise ValueError('线路 JSON 需提供 WGS84 LineString 的 coordinates 数组')
+        vertices = data.get('coordinates')
+        if not isinstance(vertices, list) or not all(isinstance(v,list) and len(v)>=2 and
+                all(type(n) in (int,float) for n in v[:2]) for v in vertices):
+            raise ValueError('线路 JSON 须提供经度、纬度坐标对')
+    else:
+        coord = ElementTree.parse(path).findall('.//{*}LineString/{*}coordinates')
+        if len(coord) != 1:
+            raise ValueError('每个候选方案必须提供一条连续KML线')
+        vertices = [v.split(',') for v in (coord[0].text or '').split()]
     geo = map_data['geo_meta']
     transformer = Transformer.from_crs(4326, geo['working_crs'], always_xy=True)
     dx, dy = geo['offset']
     points = []
-    for vertex in (coord[0].text or '').split():
+    for vertex in vertices:
         try:
-            lon, lat = map(float, vertex.split(',')[:2])
+            lon, lat = map(float, vertex[:2])
         except ValueError as exc:
-            raise ValueError('KML 坐标必须包含有效的经度和纬度') from exc
+            raise ValueError('线路坐标必须包含有效的经度和纬度') from exc
         if not (-180 <= lon <= 180 and -90 <= lat <= 90):
-            raise ValueError('KML 经纬度超出有效范围')
+            raise ValueError('线路经纬度超出有效范围')
         x, y = transformer.transform(lon, lat)
         points.append([x + dx, y + dy])
     if len(points) < 2:
-        raise ValueError('KML 线路至少需要两个坐标点')
-    return {'id': path.stem, 'path': points, 'analysis': {}, 'input_type': 'supplied_kml'}
+        raise ValueError('线路至少需要两个坐标点')
+    return {'id': path.stem, 'path': points, 'analysis': {}, 'input_type': response['input_type']}
 
 
 def select_scheme(response):

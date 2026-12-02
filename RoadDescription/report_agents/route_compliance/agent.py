@@ -104,7 +104,7 @@ class RouteComplianceAgent:
             results[fact['id']] = result
             documents.append(result['document'])
         return {'status':'draft_pending_evidence', 'documents':documents, 'schemes':results,
-                'selection':selected or '未指定推荐方案，分别核查两方案；不自动采用成本最小方案作为正式推荐方案'}
+                'selection':selected or '未指定推荐方案，分别核查各方案；不自动采用成本最小方案作为正式推荐方案'}
 
     def run_scheme(self, ctx, fact, out):
         out.mkdir(parents=True, exist_ok=True)

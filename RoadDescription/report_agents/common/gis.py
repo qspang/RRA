@@ -265,12 +265,18 @@ def scheme_measurements(ctx, facts):
     if radius < 0 or width <= 0:
         raise ValueError('生态临近范围不能为负，建筑筛查宽度必须为正')
     events = crossings(route, ctx.catalog, include_contacts=True)
+    redlines = [f for f in all_features if '生态保护红线' in f['category']]
+    by_name = {}
+    for feature in redlines:
+        by_name.setdefault(feature['label'], []).append(feature)
     result = {'crossings': [e for e in events if e['relation'] in ('cross','traverse')],
               'contacts': [e for e in events if e['relation'] in ('contact','overlap')],
               'ecology': ecology_relations(route, ctx.catalog, radius,ctx.schemes[facts['id']]['analysis'].get('towers',[]),
                     bool(ctx.schemes[facts['id']]['analysis'].get('tower_placement',{}).get('straight_placement_checked'))),
               'ecology_nearby_m': radius,
-              'ecological_redline_length_m': overlap_length(route, [f for f in all_features if '生态保护红线' in f['category']]),
+              'ecological_redline_length_m': overlap_length(route, redlines),
+              'ecological_redline_by_name_m': {name:length for name,features in by_name.items()
+                                              if (length:=overlap_length(route,features))>0},
               'farmland_length_m': overlap_length(route, [f for f in all_features if '基本农田' in f['category']]),
               'mining': [dict(uid=f['uid'],label=f['label']) for f in all_features if '矿' in f['category']],
               'mining_layer_present': any('矿' in f['category'] for f in ctx.catalog.features),

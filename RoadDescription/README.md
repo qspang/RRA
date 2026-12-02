@@ -9,14 +9,14 @@
 | Agent | 独立目录 | 章节与职责 |
 | --- | --- | --- |
 | 路径描述 `route_description` | [说明](report_agents/route_description/README.md) | 3.3.1 北方案、3.3.2 南方案；长度、走向、经过区域与主要跨越 |
-| 方案比选 `route_comparison` | [说明](report_agents/route_comparison/README.md) | 3.3 总体方案、复用方案描述、3.3.3 对比；独立扩展插件 |
+| 方案比选 `route_comparison` | [说明](report_agents/route_comparison/README.md) | 3.3 总体方案、各方案描述及综合对比（双方案为 3.3.3，三方案为 3.3.4）；独立扩展插件 |
 | 路径合规 `route_compliance` | [说明](report_agents/route_compliance/README.md) | 3.4.8—3.4.11、3.5；地物关系、专项资料及停电相关分析 |
 
 `report_agents/assembly.py` 负责合成完整章节，不是第四个 Agent。当前是确定的工具流程结合 LLM 叙述与 VLM 审阅；模型不自行替代 GIS 测量、工程审批或任意决定工具调用顺序。
 
 ## 查看结果
 
-本机最新工作台合册见 `outputs/最近成稿/完整报告.pdf`，同目录有 Word 和四份分册。网页顶部可直接打开合册、下载 Word，或展开「在线阅读合册」。历史任务按日期、项目名和状态切换。目录和旧实验复现命令见[输出目录说明](outputs/README.md)。
+本机最近完成的工作台合册见 `outputs/最近成稿/完整报告.pdf`，同目录有 Word、描述、比选与各方案合规分册。该目录是共享的便捷入口，待复核任务只发布至自己的任务目录。交接某个案例时，请使用 `outputs/workbench_jobs/<任务编号>/成稿/` 下的实际文件，其他案例或后续重试不会改写这份成果。网页顶部可直接打开合册、下载 Word，或展开「在线阅读合册」。历史任务按日期、项目名和状态切换。目录和旧实验复现命令见[输出目录说明](outputs/README.md)。
 
 [仓库样例 PDF](outputs/latest/大埔南北候选路径综合分析.pdf) · [Word](outputs/latest/大埔南北候选路径综合分析.docx) · [案例说明](outputs/latest/README.md)
 
@@ -27,7 +27,7 @@
 | 手上有什么 | 从哪里开始 | 需要运行的服务 |
 | --- | --- | --- |
 | 只想看成品 | 打开上面的 48 页 PDF 或 Word | 直接阅读文件 |
-| 已有南、北两条 KML | 在工作台点「导入南北方案」，使用当前工程 GIS 生成三份章节成果和合册 | 单端口工作台；需要本地地图快照。重新求解路线时才需要规划器 |
+| 已有多条线路 KML 或 JSON | 在工作台选择工程并点「导入多方案」，生成路径描述、比选、各方案合规分册及合册 | 单端口工作台；需要本地地图快照。重新求解路线时才需要规划器 |
 | 只有起终点，希望计算两条路线 | 按下文“先启动路径规划系统”运行 `opt_v56`，再用本仓库的 `--plan` 入口 | 规划后端 + 报告生成端 |
 | 想改某一章、换底图或调整网页 | 按下方目录表找到对应插件、数据配置或前端模块 | 取决于开发内容 |
 
@@ -66,9 +66,9 @@ cp -n .env.example .env
 bash run.sh 11079
 ```
 
-在工作台分别选择北、南 KML 后提交。每份文件限一条连续的 WGS84 经纬度 LineString，最大 2 MB、10,000 个顶点。系统统一方向，检查对应端点距离不超过 1 米、两条路线有实际分歧且都在工程地图范围内。大埔案例选用 `roaddata/source/大埔候选路径/北方案.kml` 和 `南方案.kml`；在其他目录选择文件也可以。
+在顶部「工程管理」选择工程，到任一报告页点「导入多方案」，填写案例名称并选取 2–6 份线路文件。支持混选 KML、JSON 和 GeoJSON，按上传顺序编排章节，以文件名（不含扩展名）命名各方案，同一案例中名称须唯一。每份文件限一条连续的 WGS84 经纬度 LineString，最大 2 MB、10,000 个顶点。JSON 支持 LineString、含该几何的 Feature、单要素 FeatureCollection，或仅含 coordinates 的对象，例如 `{"type":"LineString","coordinates":[[116.50,24.35],[116.51,24.36]]}`（仅为格式示例）。工程征询资料 JSON 通过工程管理导入。系统统一线路方向，核对对应端点相距不超过 1 米，并检验线路落在已配置地图快照内。允许具名方案线位重合，比选正文标明重合关系。大埔案例选用 `roaddata/source/大埔候选路径/北方案.kml` 和 `南方案.kml`；在其他目录选择文件也可以。
 
-要在另一台机器复现本次大埔报告，还需随 GIS 交接 `roaddata/cases/dapu/`。其中已整理地图快照、KML 来源记录和原初设对照材料。按 roaddata 清单放置并启用章节补充资料后，可用原始 KML 重新计算。普通新项目可直接上传覆盖范围内的两条路线。若不用在线底图，设置 `use_satellite: false`，有完整地图快照即可离线完成 GIS 分析，模型仍需网络。详见[工程数据放置清单](roaddata/README.md)。
+要在另一台机器复现本次大埔报告，还需随 GIS 交接 `roaddata/cases/dapu/`。其中已整理地图快照、KML 来源记录和原初设对照材料。按 roaddata 清单放置并启用章节补充资料后，可用原始 KML 重新计算。普通新项目可直接上传覆盖范围内的一组路线。若不用在线底图，设置 `use_satellite: false`，有完整地图快照即可离线完成 GIS 分析，模型仍需网络。详见[工程数据放置清单](roaddata/README.md)。
 
 要验证模型实际参与，查看任务 `output/narrative.json` 中南、北方案的 `mode` 和 `usage`，以及 `output/agents/` 下两个插件的 `result.json`。成功使用模型组织段落时记录 `llm_constrained`。文档生成成功也可能用了模板回退，实际模型、请求状态和审阅调用可查同一任务的 `output/model_calls.json`。
 
@@ -113,10 +113,10 @@ bash run.sh 11079
 
 ## 从输入到页面和报告
 
-1. 工作台上传南北 KML，后端按任务建立目录，保存原文件与来源记录。
+1. 工作台选择工程并上传同一案例的各方案线路，后端按任务建立目录，保存原文件与来源记录。
 2. 共享流水线将路线投影到工程坐标，叠加行政区、道路、电力线、河流和敏感区，形成 `route_facts.json` 和跨越事件表。智能体用这些事实组织叙述和图表。
-3. 三个插件生成单册，再按章节合成全册。以 `outputs/workbench_jobs/<任务ID>/` 为起点，`job.json` 查状态，`output/workflow.log` 查日志，`output/upper/`、`output/lower/` 查导入记录。路径描述 Word/PDF 在 `output/` 顶层，比选在 `output/agents/route_comparison/`，南北合规在 `output/agents/route_compliance/{upper,lower}/`，综合报告在 `output/agents/assembly/`。
-4. 报告页读取 Word 中的章节、表格和内嵌图件，在 HTML 中显示。人工编辑或采用模型建议后，修订按单册和原稿哈希保存在任务的 `revisions/`，可单独导出审校版 Word/PDF，也可将描述、比选、南北合规的正文修订合入审校合册。GIS 工程量、图件和表格沿用该次生成的版本。
+3. 三个插件生成单册，再按章节合成全册。以 `outputs/workbench_jobs/<任务ID>/` 为起点，`job.json` 查状态，`output/workflow.log` 查日志，`output/route1/`、`output/route2/` 等查导入记录（历史双方案为 `upper/`、`lower/`）。路径描述 Word/PDF 在 `output/` 顶层，比选在 `output/agents/route_comparison/`，各方案合规在 `output/agents/route_compliance/<方案ID>/`，综合报告在 `output/agents/assembly/`。
+4. 报告页读取 Word 中的章节、表格和内嵌图件，在 HTML 中显示。人工编辑或采用模型建议后，修订按单册和原稿哈希保存在任务的 `revisions/`，可单独导出审校版 Word/PDF，也可将描述、比选、各方案合规的正文修订合入审校合册。GIS 工程量、图件和表格沿用该次生成的版本。
 5. 征询函页可从当前工程版本的报告导入一个方案的 GIS 征询事项，按县区代码和地物等条件匹配已维护的单位目录，经人工核对加入协议清单。不会自动确认审批结论或虚构管理单位。
 
 ## 开发和交接入口

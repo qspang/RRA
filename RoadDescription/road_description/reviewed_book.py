@@ -131,24 +131,28 @@ def task_reviewed_book(folder, description, assembly):
 
 
 def book_sources(folder):
-    from .report_files import GROUPS
+    from .report_files import route_documents, document_paths
+    job = read_json(folder/'job.json') if (folder/'job.json').exists() else {}
+    names = route_documents(job)
     result = []
-    for kind, group, index in [('description','description',0),('comparison','comparison',0),
-                               ('upper','compliance',0),('lower','compliance',1)]:
-        path = folder/'output'/(GROUPS[group][1][index]+'.docx')
+    for kind,filename in document_paths(job).items():
+        if kind=='assembly':
+            continue
+        path = folder/'output'/filename
         if not path.is_file():
             continue
         signature = file_hash(path)
         saved = folder/'revisions'/kind/(signature+'.json')
         draft = read_json(saved) if saved.is_file() else {'version':0,'edits':{}}
-        result.append(dict(kind=kind, path=str(path), source=signature,
+        result.append(dict(kind=kind, **({'name':names[kind]} if kind in names and kind not in ('upper','lower') else {}), path=str(path), source=signature,
                            version=draft['version'], edits=draft['edits']))
     return result
 
 
-def scoped_paragraphs(doc, kind):
-    section = 'intro' if kind in ('upper','lower') else None
-    scheme = kind if kind in ('upper','lower') else None
+def scoped_paragraphs(doc, kind, scheme_names=None):
+    scheme_names = scheme_names or {'北方案':'upper','南方案':'lower'}
+    section = 'intro' if kind in scheme_names.values() else None
+    scheme = kind if kind in scheme_names.values() else None
     for index, element in enumerate(doc.element.body):
         if element.tag != qn('w:p'):
             continue
@@ -163,36 +167,39 @@ def scoped_paragraphs(doc, kind):
                 scheme = None
             continue
         if kind == 'assembly':
-            if text in ('北方案','南方案'):
-                scheme = 'upper' if text=='北方案' else 'lower'
+            if text in scheme_names:
+                scheme = scheme_names[text]
                 continue
-            if text in ('北方案核查依据与范围','南方案核查依据与范围'):
-                section, scheme = 'intro', 'upper' if text.startswith('北') else 'lower'
+            matched = next(((scope, scheme_names[name]) for name in scheme_names
+                            for scope,suffix in [('intro','核查依据与范围'),('conclusion','核查结论与待办')]
+                            if text == name+suffix), None)
+            if matched:
+                section,scheme = matched
                 continue
-            if text in ('北方案核查结论与待办','南方案核查结论与待办'):
-                section, scheme = 'conclusion', 'upper' if text.startswith('北') else 'lower'
-                continue
-            if text in ('路径合规性分析：核查依据与范围','南北方案核查结论与待办'):
+            if text in ('路径合规性分析：核查依据与范围','南北方案核查结论与待办','各方案核查结论与待办'):
                 section, scheme = None, None
                 continue
-        if kind in ('upper','lower') and text=='本方案核查结论与待办':
+        if kind in scheme_names.values() and text=='本方案核查结论与待办':
             section = 'conclusion'
             continue
-        if section is None or (kind=='description' and section not in ROUTES):
+        if section is None or (kind=='description' and not re.fullmatch(r'3\.3\.\d+',section)):
             continue
         yield str(index), (section, scheme, text), paragraph
 
 
 def apply_all_revisions(sources, assembly):
     targets = defaultdict(list)
-    for _, key, paragraph in scoped_paragraphs(assembly, 'assembly'):
+    scheme_names = {'北方案':'upper','南方案':'lower'}
+    scheme_names.update({s['name']:s['kind'] for s in sources if 'name' in s})
+    for _, key, paragraph in scoped_paragraphs(assembly, 'assembly',scheme_names):
         targets[key].append(paragraph)
     changes = {}
     labels = {'description':'路径描述','comparison':'方案比选','upper':'北方案合规','lower':'南方案合规'}
+    labels.update({kind:name+'合规' for name,kind in scheme_names.items()})
     for source in sources:
         if not source['edits']:
             continue
-        rows = list(scoped_paragraphs(Document(source['path']), source['kind']))
+        rows = list(scoped_paragraphs(Document(source['path']), source['kind'],scheme_names))
         counts = defaultdict(int)
         for _, key, _ in rows:
             counts[key] += 1

@@ -15,7 +15,10 @@ from .terminology import crossing_feature
 
 
 def collect_documents(out):
-    documents=[{'id':'description','path':out/'路径方案描述_联调样章.docx','sections':['3.3.1','3.3.2']}]
+    facts_path=out/'route_facts.json'
+    count=len(read_json(facts_path)['schemes']) if facts_path.is_file() else 2
+    route_sections=[f'3.3.{i+1}' for i in range(count)]
+    documents=[{'id':'description','path':out/'路径方案描述_联调样章.docx','sections':route_sections}]
     job_path=out/'agents/agent_run.json'
     if job_path.exists():
         job=read_json(job_path)
@@ -25,13 +28,21 @@ def collect_documents(out):
                 if any(Path(item['docx']).resolve()==Path(d['path']).resolve() for d in documents):
                     continue
                 documents.append({'id':f'{agent}_{index}','path':Path(item['docx']),
-                                  'sections':result['agent']['sections']})
+                                  'sections':(['3.3',*route_sections,f'3.3.{count+1}'] if agent=='route_comparison' else result['agent']['sections'])})
     assembly=out/'agents/assembly/result.json'
     if assembly.exists():
         value=read_json(assembly)
         for item in value['documents']:
             documents.append({'id':'assembly_'+item['scheme_id'],'path':Path(item['docx']),'sections':value['sections']})
     return documents
+
+
+def segment_evidence(scheme):
+    from .administration import area_at
+    levels = scheme.get('administrative_profile') or {}
+    return [dict(segment, start_areas={level:area_at(profile,segment['start_m'])
+                 for level,profile in levels.items() if isinstance(profile,dict) and 'runs' in profile and 'areas' in profile})
+            for segment in scheme['segments']]
 
 
 def area_totals(events):
@@ -113,7 +124,7 @@ def review_reports(config, out, retry_ids=None):
     compliance=out/'agents/route_compliance/result.json'
     evidence={'schemes':[{'id':s['id'],'name':s['name'],'metrics':s['metrics'],
                           'administrative_profile':s.get('administrative_profile',{}),'counties':s['counties'],'villages':s.get('villages',[]),'admin_complete':s['admin_complete'],
-                          'segments':s['segments'],'terrain':s.get('terrain',[]),'physical_parallel':s.get('physical_parallel',[]),
+                          'segments':segment_evidence(s),'terrain':s.get('terrain',[]),'physical_parallel':s.get('physical_parallel',[]),
                           'design_profile':s.get('design_profile',{}), 'shared_ends':s.get('shared_ends',{}),
                           'area_totals':area_totals(s['events']),
                           'display_values':{'description_length_km':f"{s['metrics']['length_m']/1000:.1f}",
@@ -128,7 +139,10 @@ def review_reports(config, out, retry_ids=None):
         evidence['presentation']={'style':'reference','scope':'正文按参考报告介绍主要道路、电力线、铁路、河流和生态范围；普通乡道、小路、技术明细留在JSON/CSV，正文无需逐项复述。crossings中presentation_included=false的事件不计入正文主要跨越数；同图幅可涵盖多个临近事件，不代表同一工程跨越档。未在正文重复辅助指标或每个事件不是事实错误。'}
     if comparisons.exists():
         result=read_json(comparisons)
-        evidence['comparison']={'matrix':result['matrix'],'recommendation':result['recommendation'],'specialists':result.get('specialists',{}),'coverage':result.get('coverage',[])}
+        redlines={sid:{'all_redline_union_m':row['ecological_redline_length_m'],
+                      'by_feature_name_union_m':row.get('ecological_redline_by_name_m',{})}
+                  for sid,row in result.get('measurements',{}).items()}
+        evidence['comparison']={'redline_lengths_by_scheme':redlines,'duplicate_geometries':facts.get('comparison',{}).get('duplicate_geometries',[]),'matrix':result['matrix'],'recommendation':result['recommendation'],'specialists':result.get('specialists',{}),'coverage':result.get('coverage',[])}
     if compliance.exists():
         result=read_json(compliance)
         evidence['compliance']={k:{'status':v['status'],'checks':v['checks'],
@@ -137,7 +151,10 @@ def review_reports(config, out, retry_ids=None):
                                     'ecology':v.get('ecology',[]),'ecology_context':v.get('ecology_context',[]),'crossings':v['crossings']}
                                 for k,v in result['schemes'].items()}
     modes=read_json(out/'narrative.json')
-    checks=[{'check':'two_distinct_named_schemes','passed':len(facts['schemes'])==2 and {s['name'] for s in facts['schemes']}=={'北方案','南方案'}},
+    expected = [s.get('name') for s in config['schemes']]
+    names = [s['name'] for s in facts['schemes']]
+    names_ok = names == expected if all(expected) else set(names) == {'北方案','南方案'}
+    checks=[{'check':'all_named_schemes','passed':len(names)>=2 and len(set(names))==len(names) and names_ok},
             {'check':'description_real_model','passed':all(v['mode']=='llm_constrained' for v in modes.values()) if config.get('llm',{}).get('enabled') else True}]
     if comparisons.exists():
         r=read_json(comparisons)
@@ -185,7 +202,7 @@ def review_reports(config, out, retry_ids=None):
         if config.get('llm',{}).get('enabled'):
             text_limit = config.get('quality_review',{}).get('max_tokens',config['llm'].get('max_tokens',3000))
             jobs.append({'id':document['id']+'_text','kind':'text','config':dict(config['llm'],_purpose='review_text',max_tokens=text_limit),
-                'messages':[{'role':'system','content':'你是输电线路报告事实校对员。仅核对提供的证据和成稿，不补造业务事实。正文长度保留0.1km、曲折系数2位小数，比较表分别3位小数；精确显示值见display_values，正常四舍五入不是错误。生态等范围的段数和累计长度按area_totals核对，该字段由程序对全部同名穿越事件的里程区间取并集计算，并提供完整intervals和fact_ids。共线路段仍属于各自方案的全线路径，不能从各方案累计值中扣除。分段长度及平行长度也保留0.1km。缺照片、复函、拆迁调查等明确写为待补是正确行为。返回纯JSON：{"verdict":"pass或needs_review","issues":[{"severity":"blocking或minor","description":"具体矛盾及位置"}],"summary":"简述"}。自然语言内部引用只能用中文「」或不加引号，不能有未转义的英文双引号。只判断document_text中的实际陈述，evidence中的JSON键值不是成稿原文。校对报告是否如实记录风险，不负责批准路线；报告包含真实规则冲突不是报告写错。若正文已指出具体对象、里程、角度和未满足规则，即为已披露；不要求在每一张表重复披露，也不能因方案有冲突而要求从比较表删掉它。表中列出对象不等于声称其合规。每条blocking必须说明成稿哪句错误陈述与哪项证据相反，不能把已如实描述的风险自身列为blocking。已明确披露为需复核的规则冲突不等于成稿错误，不得要求擅自改成已合规或正式否决；未披露而冒称无冲突才是错误。只有证据冲突、错误数值、冒称已批准才是blocking。无实质问题时issues必须为空数组，正确、一致、允许的取整不得列为问题。'},
+                'messages':[{'role':'system','content':'你是输电线路报告事实校对员。仅核对提供的证据和成稿，不补造业务事实。正文长度保留0.1km、曲折系数2位小数，比较表分别3位小数；精确显示值见display_values，正常四舍五入不是错误。每个方案按自身id核查。区段起点属地见该方案segments.start_areas。比选表红线总长核对该方案all_redline_union_m，具名范围分别核对by_feature_name_union_m。生态等单个范围的段数和累计长度按area_totals核对，该字段由程序对全部同名穿越事件的里程区间取并集计算，并提供完整intervals和fact_ids。共线路段仍属于各自方案的全线路径，不能从各方案累计值中扣除。分段长度及平行长度也保留0.1km。缺照片、复函、拆迁调查等明确写为待补是正确行为。返回纯JSON：{"verdict":"pass或needs_review","issues":[{"severity":"blocking或minor","description":"具体矛盾及位置"}],"summary":"简述"}。自然语言内部引用只能用中文「」或不加引号，不能有未转义的英文双引号。只判断document_text中的实际陈述，evidence中的JSON键值不是成稿原文。校对报告是否如实记录风险，不负责批准路线；报告包含真实规则冲突不是报告写错。若正文已指出具体对象、里程、角度和未满足规则，即为已披露；不要求在每一张表重复披露，也不能因方案有冲突而要求从比较表删掉它。表中列出对象不等于声称其合规。每条blocking必须说明成稿哪句错误陈述与哪项证据相反，不能把已如实描述的风险自身列为blocking。已明确披露为需复核的规则冲突不等于成稿错误，不得要求擅自改成已合规或正式否决；未披露而冒称无冲突才是错误。只有证据冲突、错误数值、冒称已批准才是blocking。无实质问题时issues必须为空数组，正确、一致、允许的取整不得列为问题。'},
                             {'role':'user','content':__import__('json').dumps({'evidence':document_evidence(evidence,document['id']),'document_text':actual_text},ensure_ascii=False)}]})
         if config.get('quality_review',{}).get('vision') and config.get('vlm',{}).get('enabled'):
             for n,page in enumerate(pdf):
@@ -193,7 +210,7 @@ def review_reports(config, out, retry_ids=None):
                 count+=1
                 page_limit = config.get('quality_review',{}).get('max_tokens',config['vlm'].get('max_tokens',3000))
                 jobs.append({'id':document['id']+f'_page_{n+1:02d}','kind':'vision','config':dict(config['vlm'],_purpose='review_page',max_tokens=page_limit),
-                    'messages':[{'role':'system','content':'你只检查一张实际Word预览页面的可读性，不审核工程内容完整性。检查明显文字重叠、裁切、无法阅读、图题与图片挤压；只报告眼睛能看到的问题。GIS矢量图、留白、待核实文字、与别的报告不同的地名和页码都是允许的，不得要求卫星图/现场照片或复制其他报告的内容。返回JSON：{"verdict":"pass或needs_review","issues":[{"severity":"blocking或minor","description":"具体位置和可见问题"}],"summary":"简述"}。只有明显影响阅读的可见缺陷为blocking。裁切必须看到字形被页面边界或遮挡截断，不能根据语意猜测图题还应多几个字。同一章节分别列出南北方案的同名表格是允许的，重复内容不属于视觉排版错误。'},
+                    'messages':[{'role':'system','content':'你只检查一张实际Word预览页面的可读性，不审核工程内容完整性。检查明显文字重叠、裁切、无法阅读、图题与图片挤压；只报告眼睛能看到的问题。GIS矢量图、留白、待核实文字、与别的报告不同的地名和页码都是允许的，不得要求卫星图/现场照片或复制其他报告的内容。返回JSON：{"verdict":"pass或needs_review","issues":[{"severity":"blocking或minor","description":"具体位置和可见问题"}],"summary":"简述"}。只有明显影响阅读的可见缺陷为blocking。裁切必须看到字形被页面边界或遮挡截断，不能根据语意猜测图题还应多几个字。同一章节分别列出各方案的同名表格是允许的，重复内容不属于视觉排版错误。'},
                                 {'role':'user','content':[{'type':'text','text':f"请只检查当前文档{document['id']}第{n+1}页是否排版可读。它是新路线的核查稿，目标为A4、宋体12pt正文、规范图题表头；参考PDF样式参数已由程序单独对照。不要评判缺照片或待补业务资料。只输出上述JSON对象。"},
                                   {'type':'image_url','image_url':{'url':image_url(page.get_pixmap(matrix=pymupdf.Matrix(1.25,1.25)))}}]}]})
         pdf.close()

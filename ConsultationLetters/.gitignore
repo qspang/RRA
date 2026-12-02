@@ -2,9 +2,9 @@
 !.env.example
 database.env
 node_modules
-.venv/
-.tools/
-.local-data/
+.venv
+.tools
+.local-data
 __pycache__/
 *.log
 exports/

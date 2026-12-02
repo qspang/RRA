@@ -13,6 +13,7 @@ from road_description.reviewed_book import apply_all_revisions, book_sources, ta
 
 
 def test_report_model_store_preserves_keys_and_snapshots_active_jobs(tmp_path, monkeypatch):
+    write_json(tmp_path/'.secrets/report-models.json', {})
     monkeypatch.setenv('TEST_ORIGINAL_KEY', 'private-original')
     config = tmp_path/'config.json'
     write_json(config, {'llm':{'api_key_env':'TEST_ORIGINAL_KEY'}})

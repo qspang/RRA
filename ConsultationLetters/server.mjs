@@ -132,6 +132,7 @@ const server=http.createServer(async(req,res)=>{try{
   json(res,200,await usage.report(access.user,url.searchParams.get('accountId')));return;
  }
  if(req.method==='GET'&&p==='/api/v1/storage'){json(res,200,await databaseStatus(repository));return}
+ if(req.method==='GET'&&p==='/api/v1/projects/report-scopes'){json(res,200,{scopes:await projects.reportScopes()});return}
  if(req.method==='GET'&&p==='/api/v1/projects'){json(res,200,{engine:repository.pool?'postgresql':'embedded-postgresql',records:projects?await projects.list():[]});return}
  if(req.method==='GET'&&p==='/api/v1/tasks'){
   const id=url.searchParams.get('projectId'),version=url.searchParams.get('version');

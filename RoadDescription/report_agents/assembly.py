@@ -36,7 +36,7 @@ def unified_blocks(comparison, compliance):
             if content:
                 blocks.append(heading(compliance['schemes'][sid]['name']))
                 blocks.extend(content)
-    return blocks + [heading('南北方案核查结论与待办')] + conclusions
+    return blocks + [heading('各方案核查结论与待办')] + conclusions
 
 
 def load_section_notes(project_root, note_file):
@@ -78,16 +78,18 @@ def assemble_all(ctx, comparison, compliance):
         blocks = expanded
     titles = [b['text'] for b in blocks if b['type']=='heading' and re.match(r'^3\.\d', b['text'])]
     path = ctx.output/'assembly'/'完整报告_路径描述_方案比选_南北方案合规分析.docx'
+    if any(spec.get('name') for spec in ctx.config.get('schemes',[])):
+        path = path.with_name('完整报告_多方案路径分析.docx')
     def contents(pages):
         if ctx.config.get('route_source') == 'kml':
             intro = [heading(ctx.config['project_title']), heading('目录'),
-                     prose(f"本册以导入的南北候选线为依据，自{ctx.config['start_name']}向{ctx.config['end_name']}计列里程。第3.3节比较两条走廊，第3.4.8至3.5节按专题列示各方案核查结果。")]
+                     prose(f"本册以导入的候选线为依据，自{ctx.config['start_name']}向{ctx.config['end_name']}计列里程。第3.3节比较各候选线位，第3.4.8至3.5节按专题列示各方案核查结果。")]
             return intro + [prose(f"{title} {'·'*8} {pages.get(title, '—')}") for title in titles] + [{'type':'page_break'}]
         return [heading('目录'), prose('本册汇总三个Agent成果：3.3包含南北路径描述与方案比选；3.4.8—3.4.11及3.5按章节分别列出南北方案核查内容。未取得的调查、设计与审批资料仍按待补处理。')] + [
             prose(f"{title} {'·'*8} {pages.get(title, '—')}") for title in titles] + [{'type':'page_break'}]
     page_map = {}
     for _ in range(4):
-        doc = render_document(ctx, path, contents(page_map)+blocks, '路径方案与南北方案合规完整报告', 1)
+        doc = render_document(ctx, path, contents(page_map)+blocks, '路径方案比选与合规完整报告', 1)
         if doc['pdf']['status'] != 'completed':
             raise ValueError('完整报告需要可用PDF渲染器')
         with pymupdf.open(doc['pdf']['path']) as pdf:
@@ -134,5 +136,5 @@ def assemble(ctx):
         doc.update(scheme_id=sid,contents=page_map);documents.append(doc)
     documents.append(assemble_all(ctx, comparison, compliance))
     result={'status':'draft_pending_evidence','documents':documents,'selected_scheme':chosen,
-            'sections':['3.3.1','3.3.2','3.3.3','3.4.8','3.4.9','3.4.10','3.4.11','3.5']}
+            'sections':[*[f'3.3.{i+1}' for i in range(len(compliance['schemes'])+1)],'3.4.8','3.4.9','3.4.10','3.4.11','3.5']}
     write_json(out/'result.json',result);return result

@@ -4,7 +4,7 @@ from road_description.io import read_json, file_hash
 class RouteDescriptionAgent:
     manifest = {'id':'route_description','version':'0.3.0','name':'路径描述Agent',
                 'sections':['3.3.1','3.3.2'],'depends_on':[],
-                'inputs':['南北方案最终响应','原始地物与规则','可选已确认照片'],
+                'inputs':['各方案线路及来源记录','原始地物与规则','可选已确认照片'],
                 'outputs':['Word/PDF','路线事实JSON','地图及照片清单','资料缺口']}
 
     def run(self, ctx):

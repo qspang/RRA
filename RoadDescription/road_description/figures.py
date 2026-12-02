@@ -141,7 +141,7 @@ def draw_map(catalog,schemes,path,title,bounds=None,focus=None,key='',cache=None
             else:polygons.plot(ax=ax,facecolor=face,edgecolor=edge,linewidth=lw,alpha=.28 if sat else .65,zorder=1)
         if len(lines):lines.plot(ax=ax,color=edge,linewidth=lw,alpha=.8,zorder=2)
     for scheme,route in zip(schemes,routes):
-        color='#c83732' if scheme['name']=='北方案' else '#176aa2'
+        color=['#c83732','#176aa2','#7b4696','#218466','#ae662e','#4d5465'][(scheme.get('section_index',1)-1)%6]
         xs,ys=route.xy
         ax.plot(xs,ys,color='white',linewidth=3.8,zorder=5)
         ax.plot(xs,ys,color=color,linewidth=2.1,label=scheme['name'],zorder=6)
@@ -243,7 +243,7 @@ def generate_figures(catalog,facts,out,key=''):
     routes=[LineString(f['path']) for f in facts['schemes']]
     region=[min(r.bounds[0] for r in routes)-6000,min(r.bounds[1] for r in routes)-6000,
             max(r.bounds[2] for r in routes)+6000,max(r.bounds[3] for r in routes)+6000]
-    figures=[draw_map(catalog,facts['schemes'],out/'overview.png','南、北方案路径及周边地物分布',bounds=region,key=key,cache=out/'tiles',overview=True)]
+    figures=[draw_map(catalog,facts['schemes'],out/'overview.png','候选方案路径及周边地物分布',bounds=region,key=key,cache=out/'tiles',overview=True)]
     if figures[0]['kind']=='vector_map':
         if key or getattr(catalog, 'basemap_key', ''):
             print('[底图提示] 未取得天地图影像，后续图幅使用 GIS 矢量底图。请检查 opt_v56 的 TIANDITU_TK、底图授权、网络及浏览器。', flush=True)

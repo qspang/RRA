@@ -71,3 +71,12 @@ def test_area_review_totals_union_overlaps_keep_gaps_and_last_shared_segment():
     assert totals[0]['interval_count'] == 3 and totals[0]['length_m'] == 416
     assert totals[0]['display_length'] == '416米'
     assert totals[0]['fact_ids'] == ['0','1','2','3']
+
+
+def test_segment_review_binds_station_to_its_own_scheme_boundary():
+    from road_description.quality_review import segment_evidence
+    for village in ['高桥村','昆仑村']:
+        profile={'runs':[{'start_m':0,'end_m':80,'labels':['a']},{'start_m':80,'end_m':100,'labels':['b']}],
+                 'areas':{'a':{'name':'邻村'},'b':{'name':village}}}
+        scheme={'segments':[{'start_m':80,'end_m':95}], 'administrative_profile':{'village':profile}}
+        assert segment_evidence(scheme)[0]['start_areas']=={'village':village}

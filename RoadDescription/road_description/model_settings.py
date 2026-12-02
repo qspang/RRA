@@ -21,7 +21,9 @@ class ReportModelSettings:
     def __init__(self, manager):
         self.manager = manager
         self.path = Path(manager.base['project_root'])/'.secrets/report-models.json'
-        self.saved = read_json(self.path) if self.path.is_file() else {'revision': 0, 'models': {}}
+        self.saved = {'revision': 0, 'models': {}}
+        if self.path.is_file():
+            self.saved.update(read_json(self.path))
         self.apply()
 
     def apply(self):

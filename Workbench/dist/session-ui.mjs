@@ -3,6 +3,11 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, character =>
  ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[character]);
 const adminPath = '/api/v1/admin/users';
 const authPath = '/api/v1/auth';
+const sessionChange = 'rra-session-change';
+function notifySessionChange() {
+ try { localStorage.setItem(sessionChange, crypto.randomUUID()); } catch {}
+}
+
 
 export function workspaceStorage(storage) {
  if (!currentAccount) return storage;
@@ -56,6 +61,7 @@ function loginForm() {
  </form>`);
  wireForm(document.getElementById('signin-form'), async credentials => {
   const {user} = await request(authPath + '/login', 'POST', credentials);
+  notifySessionChange();
   await startAccountWorkspace(user);
  });
 }
@@ -76,6 +82,7 @@ function bindPassword() {
  wireForm(document.getElementById('change-password-form'), async ({currentPassword, password, confirmPassword}) => {
   if (password !== confirmPassword) throw new Error('两次输入的新密码不一致');
   await request(authPath + '/password', 'POST', {currentPassword, password});
+  notifySessionChange();
   location.reload();
  });
 }
@@ -87,6 +94,7 @@ export function changeAccountPassword(modal) {
 
 export async function logOut() {
  await request(authPath + '/logout', 'POST', {});
+ notifySessionChange();
  location.reload();
 }
 
@@ -97,12 +105,16 @@ async function startAccountWorkspace(user) {
  }
  currentAccount = user;
  document.body.dataset.workspaceAccount = user.id;
- await import('./app.mjs');
+ const {workspaceReady}=await import('./app.mjs');
+ if(new URLSearchParams(location.search).has('job'))await workspaceReady;
  await import('../shared/reports/routes.mjs');
 }
 
 export async function bootWorkspace(authRequired) {
  if (!authRequired) return import('./app.mjs');
+ window.addEventListener('storage', event => {
+  if (event.key === sessionChange) location.reload();
+ });
  mountSignin('<h1>正在检查登录</h1>');
  try {
   const {user} = await request(authPath + '/session');

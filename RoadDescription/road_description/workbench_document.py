@@ -41,16 +41,16 @@ def content(doc):
 
 
 def register_documents(app, manager, groups):
-    paths = {name: groups[key][1][i]+'.docx' for name,key,i in [
-        ('description','description',0),('comparison','comparison',0),
-        ('upper','compliance',0),('lower','compliance',1),('assembly','assembly',0)]}
+    from .report_files import document_paths
 
     @app.route('/api/kml-jobs/<jid>/document/<kind>/<action>',methods=['GET','POST'])
     def document(jid,kind,action):
         if kind == 'assembly' and (request.method != 'GET' or action not in ('read', 'image')):
             abort(405)
         folder = manager.folder(jid)
-        if kind not in paths or read_json(folder/'job.json').get('source')!='kml':
+        job = read_json(folder/'job.json')
+        paths = document_paths(job)
+        if kind not in paths or job.get('source')!='kml':
             abort(404)
         path = folder/'output'/paths[kind]
         if not path.is_file():
@@ -97,7 +97,7 @@ def register_documents(app, manager, groups):
                 staging.mkdir()
                 if not final.is_dir():
                     changed = [item for item in sources if item['edits']]
-                    if len(changed)==1 and changed[0]['kind']=='description':
+                    if len(changed)==1 and changed[0]['kind']=='description' and not any(r.get('name') for r in job.get('routes',[])):
                         source = changed[0]
                         applied=render_reviewed_book(Path(source['path']),book,source['edits'],staging,manager.base.get('soffice',''))
                     else:

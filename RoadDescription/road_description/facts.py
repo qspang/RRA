@@ -296,6 +296,24 @@ def parallel_sections(route, catalog, max_distance=300, max_angle=15, step=100):
     return sorted(merged,key=lambda r:r['start_m'])
 
 
+def label_schemes(items, definitions):
+    if not all(item.get('name') for item in definitions):
+        return pair_schemes(items)
+    first = items[0]['path']
+    lines = []
+    duplicates = []
+    for idx, (item, spec) in enumerate(zip(items, definitions), 1):
+        if any(math.dist(item['path'][end], first[end]) > 1 for end in (0,-1)):
+            raise ValueError('各方案必须具有相同的起终点（容差1米）')
+        item.update(name=spec['name'], section_index=idx)
+        line = LineString(item['path'])
+        for name, previous in lines:
+            if line.equals(previous):
+                duplicates.append([name, spec['name']])
+        lines.append((spec['name'],line))
+    return {'method':'按导入名称及次序列示','duplicate_geometries':duplicates}
+
+
 def pair_schemes(items, tolerance=50):
     if len(items) != 2:
         raise ValueError('每个项目必须提供两个有效方案；不复制一条路径凑成两条')

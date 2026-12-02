@@ -1,4 +1,5 @@
 """Report filenames shared by the workbench and the local delivery directory."""
+import json
 import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -20,6 +21,29 @@ DELIVERY_NAMES = {
 }
 
 
+def route_documents(job):
+    routes = job.get('routes') or []
+    if routes and all(r.get('name') for r in routes):
+        return {r['id']:r['name'] for r in routes}
+    return {'upper':'北方案','lower':'南方案'}
+
+
+def job_groups(job):
+    routes = route_documents(job)
+    stems = [f'agents/route_compliance/{sid}/{name}_路径合规性分析' for sid,name in routes.items()]
+    result = dict(GROUPS, compliance=('route_compliance',stems))
+    if any(sid.startswith('route') for sid in routes):
+        result['assembly'] = ('assembly',['agents/assembly/完整报告_多方案路径分析'])
+    return result
+
+
+def document_paths(job):
+    groups = job_groups(job)
+    paths = {k:groups[k][1][0]+'.docx' for k in ('description','comparison','assembly')}
+    paths.update({sid:stem+'.docx' for sid,stem in zip(route_documents(job),groups['compliance'][1])})
+    return paths
+
+
 def _copy_delivery(files, destination):
     """Stage complete, independent copies before replacing the generated directory."""
     with TemporaryDirectory(dir=destination.parent, prefix='.report-export-') as temp:
@@ -31,20 +55,27 @@ def _copy_delivery(files, destination):
             if target.stat().st_size == 0:
                 raise OSError(f'成稿文件为空：{source}')
 
+        inventory = destination.parent/('.'+destination.name+'-文件清单.json')
+        previous_names = set(json.loads(inventory.read_text())) if inventory.exists() else set()
+        previous_names.update(name+ext for names in DELIVERY_NAMES.values() for name in names for ext in ('.pdf','.docx'))
         previous = Path(temp)/'previous'
         if destination.is_symlink():
             destination.rename(previous)
         elif destination.exists():
             # Only replace the directory maintained by the publisher.
             if not destination.is_dir() or any(
-                p.name not in files or (not p.is_file() and not p.is_symlink())
+                (p.name not in files and p.name not in previous_names) or (not p.is_file() and not p.is_symlink())
                 for p in destination.iterdir()
             ):
                 raise FileExistsError(f'成稿目录含其他内容：{destination}')
             destination.rename(previous)
         try:
             pending.rename(destination)
+            from .io import write_json
+            write_json(inventory, sorted(files))
         except OSError:
+            if destination.exists():
+                destination.rename(pending)
             if previous.exists() or previous.is_symlink():
                 previous.rename(destination)
             raise
@@ -54,15 +85,19 @@ def publish_workbench_files(folder):
     """Publish portable PDF and Word files for the job and the latest delivery."""
     folder = Path(folder)
     files = {}
-    for group, (plugin, stems) in GROUPS.items():
+    from .io import read_json
+    job = read_json(folder/'job.json') if (folder/'job.json').exists() else {}
+    names = dict(DELIVERY_NAMES, compliance=[name+'合规分析' for name in route_documents(job).values()])
+    for group, (plugin, stems) in job_groups(job).items():
         if not (folder/'output'/'agents'/plugin/'result.json').is_file():
             return False
-        for stem, name in zip(stems, DELIVERY_NAMES[group]):
+        for stem, name in zip(stems, names[group]):
             for ext in ('.pdf', '.docx'):
                 source = folder/'output'/(stem+ext)
                 if not source.is_file() or source.stat().st_size == 0:
                     return False
                 files[name+ext] = source
     _copy_delivery(files, folder/'成稿')
-    _copy_delivery(files, folder.parent.parent/'最近成稿')
+    if job.get('status') != 'review_required':
+        _copy_delivery(files, folder.parent.parent/'最近成稿')
     return True

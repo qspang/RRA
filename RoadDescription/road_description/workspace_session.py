@@ -3,7 +3,7 @@ import json
 import os
 
 import requests
-from flask import Response, abort, g, has_request_context, jsonify, request
+from flask import Response, abort, current_app, g, has_request_context, jsonify, request
 
 
 def backend():
@@ -44,6 +44,41 @@ def register_gateway(app):
                 from flask import redirect
                 return redirect('/workbench/?open=coordinates#overview')
             return jsonify(error='请先登录工作台'), 401
+
+
+def report_project_scopes():
+    """One catalog snapshot per request. Standalone installations have no project service."""
+    if not current_app.config['WORKSPACE_AUTH']:
+        return None
+    if 'report_scopes' not in g:
+        try:
+            response = requests.get(backend()+'/api/v1/projects/report-scopes',
+                                    headers={'Cookie':request.headers.get('Cookie','')}, timeout=4)
+            response.raise_for_status()
+            g.report_scopes = {tuple(json.loads(row['key'])):row for row in response.json()['scopes']}
+        except (requests.RequestException, ValueError, KeyError):
+            abort(503, description='暂时无法核对工程目录，请稍后重试。')
+    return g.report_scopes
+
+
+def effective_case_owner(job, scopes):
+    owner = (job.get('project_id',''), job.get('project_version',''))
+    if not owner[0] or scopes is None:
+        return owner
+    record = scopes.get(owner)
+    if record and (job.get('project_generation') == record['generation'] or
+                   (not job.get('project_generation') and record['legacy'])):
+        return owner
+    return ('','')
+
+
+def case_project_generation(owner):
+    scopes = report_project_scopes()
+    if scopes is None or not owner[0]:
+        return None
+    if owner not in scopes:
+        abort(409, description='工程已删除或版本已变化，请刷新后重新选择。')
+    return scopes[owner]['generation']
 
 
 def account_snapshot():

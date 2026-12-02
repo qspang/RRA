@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import math
 
-from road_description.facts import Catalog, canonical_path, extract_facts, pair_schemes
+from road_description.facts import Catalog, canonical_path, extract_facts, label_schemes
 from road_description.io import read_json, file_hash, digest, config_root
 from road_description.planner import report_scheme
 from road_description.model_runtime import prepare_model_config
@@ -61,8 +61,8 @@ def load_context(config_path, *, catalog=None, measured_routes=None):
     output = (root / opts['output_dir']).resolve() if opts.get('output_dir') else source / 'agents'
     responses, chosen, items, archives = {}, {}, [], []
     definitions = config.get('schemes', [])
-    if len(definitions) != 2 or len({x['id'] for x in definitions}) != 2:
-        raise ValueError('插件需要两个ID不同、起终点一致的南北方案')
+    if len(definitions) < 2 or len({x['id'] for x in definitions}) != len(definitions):
+        raise ValueError('插件需要至少两个ID不同、起终点一致的方案')
     from road_description.map_snapshot import bind_snapshot
     map_data = bind_snapshot(read_json(source/'map.json'),[read_json(source/spec['id']/'response.json') for spec in definitions])
     if catalog is None:
@@ -98,7 +98,7 @@ def load_context(config_path, *, catalog=None, measured_routes=None):
             items.append(dict(measured, figure_ids=[]))
         archives.append({'scheme_id': sid, 'plan_run_id': response.get('plan_run_id'),
                          'response': str(response_path), 'sha256': file_hash(response_path)})
-    pair = pair_schemes(items)
+    pair = label_schemes(items, definitions)
     # An existing fact package must belong to the same data package and routes.
     old_path = source / 'route_facts.json'
     if old_path.exists():

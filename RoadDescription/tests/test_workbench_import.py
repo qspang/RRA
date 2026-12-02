@@ -74,6 +74,12 @@ def test_current_report_migrates_legacy_links_and_keeps_complete_regular_files(t
         assert not folder.is_symlink() and len(list(folder.iterdir())) == 10
         assert all(p.is_file() and not p.is_symlink() for p in folder.iterdir())
         assert (folder/'完整报告.pdf').read_bytes() == original.read_bytes()
+    accepted = (current/'完整报告.pdf').read_bytes()
+    (job/'job.json').write_text(json.dumps({'status':'review_required'}))
+    original.write_bytes(b'new draft pending review')
+    assert publish_workbench_files(job)
+    assert (delivery/'完整报告.pdf').read_bytes()==original.read_bytes()
+    assert (current/'完整报告.pdf').read_bytes()==accepted
     original.write_bytes(b'')
     assert not publish_workbench_files(job)
     assert (current/'完整报告.pdf').stat().st_size > 0
@@ -148,8 +154,67 @@ def test_upload_errors_are_actionable_json(tmp_path):
     missing = client.post('/api/kml-jobs', data={})
     assert missing.status_code == 400 and '地图快照' in missing.json['error']
     assert not list((tmp_path/'jobs').iterdir())
-    assert client.post('/api/kml-jobs', data=b'x'*(6*1024*1024)).status_code == 413
-    oversized = client.post('/api/kml-jobs', data=b'x'*(6*1024*1024))
+    assert client.post('/api/kml-jobs', data=b'x'*(14*1024*1024)).status_code == 413
+    oversized = client.post('/api/kml-jobs', data=b'x'*(14*1024*1024))
     assert '大小限制' in oversized.json['error']
     invalid = client.get('/api/unknown')
     assert invalid.status_code == 404 and invalid.json['error']
+
+
+def test_multi_route_cases_are_project_scoped_and_replay_original_files(tmp_path):
+    from road_description.io import read_json, write_json
+    from werkzeug.datastructures import MultiDict
+
+    seed = tmp_path/'seed'
+    seed.mkdir()
+    write_json(seed/'map.json', {'geo_meta':{'working_crs':'EPSG:3857','offset':[0,0]},
+                                 'planning_bounds':[[-100,-100],[2000,-100],[2000,1000],[-100,1000]]})
+    (seed/'map.raw.json.gz').write_bytes(b'map')
+    config = tmp_path/'config.json'
+    write_json(config, {'agents':{}, 'output_dir':str(seed)})
+    app = create_app(config,tmp_path/'jobs',authenticated=False)
+    manager = app.extensions['reports']
+    manager.pool.submit = Mock()
+    client = app.test_client()
+    upper = [(0,0),(.005,.004),(.012,0)]
+    lower = [(0,0),(.005,.001),(.012,0)]
+
+    def upload(coords, label='东方案'):
+        line = {'type':'Feature','geometry':{'type':'LineString','coordinates':coords}}
+        return client.post('/api/kml-jobs',data=MultiDict([
+            ('caseName','三线复测'),('routes',(kml(upper),'北方案.kml')),
+            ('routes',(io.BytesIO(json.dumps(line).encode()),'南方案.json')),
+            ('routes',(kml(lower),label+'.kml'))]))
+
+    assert upload(lower, '南方案').status_code == 400
+    assert upload([(0,0),(.011,0)]).status_code == 400
+    result = upload(lower)
+    assert result.status_code == 202
+    jid = result.json['id']
+    base = '/api/kml-jobs/'+jid
+    owner = dict(projectId='dapu',projectVersion='v1')
+    assert client.get('/api/kml-jobs/recent',query_string=owner).json['ids'] == []
+    for _ in range(2):
+        assert client.post(base+'/project',json=owner).status_code == 200
+    assert client.get(base+'/project').json == dict(project_id='dapu',project_version='v1')
+    assert client.post(base+'/project',json={**owner,'projectVersion':'v2'}).status_code == 409
+    assert client.get('/api/kml-jobs/recent',query_string=owner).json['ids'] == [jid]
+    assert client.get('/api/kml-jobs/recent',query_string={**owner,'projectVersion':'v2'}).json['ids'] == []
+    folder = manager.folder(jid)
+    state = read_json(folder/'job.json')
+    assert [r['name'] for r in state['routes']] == ['北方案','南方案','东方案']
+    assert state['routes'][1]['km'] == state['routes'][2]['km']
+    write_json(folder/'job.json',{**state,'status':'failed'})
+    retry = client.post(base+'/retry')
+    assert retry.status_code == 202
+    copy = manager.folder(retry.json['id'])
+    assert read_json(copy/'job.json')['routes'] == state['routes']
+    assert read_json(copy/'job.json')['project_id'] == 'dapu'
+    assert (copy/'output/route2/南方案.json').read_bytes() == (folder/'output/route2/南方案.json').read_bytes()
+    # Re-importing the same title and geometry creates a separate case. Retrying keeps its parent.
+    second = upload(lower).json['id']
+    assert client.post('/api/kml-jobs/'+second+'/project',json=owner).status_code==200
+    cases = {row['id']:row for row in client.get('/api/kml-jobs/recent',query_string=owner).json['jobs']}
+    assert cases[jid]['case_id']==cases[copy.name]['case_id']==jid
+    assert cases[second]['case_id']==second and second!=jid
+    assert cases[second]['title']==cases[jid]['title']

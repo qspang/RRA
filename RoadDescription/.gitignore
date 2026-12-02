@@ -1,7 +1,7 @@
 # Local environments, credentials and caches
-.venv/
-.tools/
-.secrets/
+.venv
+.tools
+.secrets
 __pycache__/
 .pytest_cache/
 *.py[cod]

@@ -1,8 +1,8 @@
 {
-  "comparison_intro": "本工程起于{start}，止于{end}。{lengths}，两方案走向及沿线主要地物见图3.3-1。",
+  "comparison_intro": "本工程起于{start}，止于{end}。{lengths}，各方案走向及沿线主要地物见图3.3-1。",
   "departure": "{scheme}从{start}向{direction}出线",
   "turn": "线路{place}折向{direction}",
   "continue": "线路{place}继续向{direction}行进",
   "arrival": "接至{end}",
-  "comparison_table": "表3.3.3-1 路径方案综合比较表"
+  "comparison_table": "表{section}-1 路径方案综合比较表"
 }

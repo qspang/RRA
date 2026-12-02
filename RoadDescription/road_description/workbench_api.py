@@ -1,6 +1,7 @@
-"""Import two supplied engineering routes into an isolated report job."""
+"""Import supplied engineering routes into an isolated report job."""
 import copy
 import os
+import re
 from contextlib import ExitStack
 from functools import lru_cache
 from datetime import datetime
@@ -13,24 +14,46 @@ from flask import abort, jsonify, redirect, request, send_from_directory
 from shapely.geometry import LineString, Polygon
 from werkzeug.datastructures import FileStorage
 
-from .facts import canonical_path, pair_schemes
+from .facts import canonical_path, label_schemes
 from .io import file_hash, read_json, write_json
 from .planner import report_scheme
 
-from .report_files import GROUPS
+from .report_files import GROUPS, job_groups
 from .reviewed_book import task_reviewed_book
 
 
-from .workspace_session import account_snapshot
+from .workbench_cases import case_record
+from .workspace_session import account_snapshot, case_project_generation, effective_case_owner, report_project_scopes
 
 
-def submit_pair(manager, *, base=None, uploads=None, project=None, retry_of=None):
+def submit_pair(manager, *, base=None, uploads=None, project=None, retry_of=None, case_id=None):
     project = request.form if project is None else project
     uploads = request.files if uploads is None else uploads
     project_id = project.get('projectId','').strip()
     project_version = project.get('projectVersion','').strip()
     if bool(project_id)!=bool(project_version) or max(len(project_id),len(project_version))>200:
         raise ValueError('工程编号与版本须同时提供，长度上限为 200 个字符')
+    project_generation = case_project_generation((project_id,project_version))
+    expected_generation = project.get('projectGeneration')
+    if expected_generation and expected_generation != project_generation:
+        abort(409, description='工程已重建，请重新选择工程后导入。')
+    named = hasattr(uploads, 'getlist') and uploads.getlist('routes')
+    if named:
+        if not 2 <= len(named) <= 6:
+            raise ValueError('每组案例支持 2 至 6 条线路')
+        labels = project.getlist('routeName')
+        if not labels:
+            labels = [Path(f.filename or '').stem for f in named]
+        labels = [s.strip() for s in labels]
+        if len(named)!=len(labels) or len(set(labels))!=len(labels) or any(
+                not re.fullmatch(r'[\w\-（）() ·]{1,40}', name) for name in labels):
+            raise ValueError('请为每条线路填写不同的方案名称（1至40个汉字、字母、数字或常用括号）')
+        entries = [(f'route{i}',name,f) for i,(name,f) in enumerate(zip(labels,named),1)]
+    else:
+        entries = [(sid,name,uploads.get(sid)) for sid,name in [('upper','北方案'),('lower','南方案')]]
+    case_name = project.get('caseName','').strip()
+    if len(case_name)>100:
+        raise ValueError('案例名称最多100个字符')
     with manager.lock:
         config = copy.deepcopy(manager.base if base is None else base)
         credentials = copy.deepcopy(manager.model_settings.saved) if hasattr(manager, 'model_settings') else None
@@ -46,26 +69,26 @@ def submit_pair(manager, *, base=None, uploads=None, project=None, retry_of=None
         routes = []
         config['route_source'] = 'kml'
         config['header_title'] = '输电线路候选路径报告'
-        identical = config.get('route_source') == 'kml'
-        for sid, name in [('upper', '北方案'), ('lower', '南方案')]:
-            upload = uploads.get(sid)
-            if upload is None or not upload.filename.lower().endswith('.kml'):
-                raise ValueError('请分别选择南、北方案 KML 文件')
+        identical = True
+        for sid, name, upload in entries:
+            ext = Path(upload.filename or '').suffix.lower() if upload else ''
+            if ext not in ('.kml','.json','.geojson'):
+                raise ValueError('每条路线须为 KML 或线路 JSON 文件')
             target = out/sid
             target.mkdir()
-            path = target/(name+'.kml')
+            path = target/(name+ext)
             body = upload.read()
             if len(body) > 2*1024*1024 or not body:
-                raise ValueError('每条路线文件须为非空 KML，最大 2 MB')
+                raise ValueError('每条路线文件须为非空 KML 或 JSON，最大 2 MB')
             path.write_bytes(body)
-            record = dict(input_type='supplied_kml', source=str(path), sha256=file_hash(path))
+            record = dict(input_type='supplied_kml' if ext=='.kml' else 'supplied_geojson', source=str(path), sha256=file_hash(path))
             try:
                 scheme = report_scheme(record, config, folder, snapshot)
                 if len(scheme['path']) > 10000:
                     raise ValueError('每条路线最多支持一万个顶点')
-                route = canonical_path(scheme, config.get('start') if sid=='upper' else routes[0]['path'][0])
+                route = canonical_path(scheme, config.get('start') if not routes else routes[0]['path'][0])
             except (ParseError, IndexError, TypeError, OverflowError) as exc:
-                raise ValueError('无法解析路线，请检查 KML 中 LineString 的经纬度') from exc
+                raise ValueError('无法解析路线，请检查线路几何与经纬度坐标') from exc
             if not Polygon(snapshot['planning_bounds']).covers(route):
                 raise ValueError(name+'超出当前工程规划地图范围')
             routes.append(dict(id=sid,path=list(route.coords)))
@@ -75,10 +98,11 @@ def submit_pair(manager, *, base=None, uploads=None, project=None, retry_of=None
             original = seed/sid/'response.json'
             identical = identical and original.exists() and read_json(original).get('sha256') == record['sha256']
         north = routes[0]
-        pair_schemes(routes)
-        if routes[0]['id'] != 'upper':
+        definitions = [dict(id=sid,name=name) if named else dict(id=sid) for sid,name,_ in entries]
+        label_schemes(routes, definitions)
+        if not named and routes[0]['id'] != 'upper':
             raise ValueError('北方案位于南方案以南，请核对两个文件的选择顺序')
-        config['schemes'] = [{'id':'upper'},{'id':'lower'}]
+        config['schemes'] = definitions
         config['start'],config['end'] = north['path'][0],north['path'][-1]
         config['route_generation'] = {'enabled':False}
         config['output_dir'] = str(out)
@@ -87,9 +111,11 @@ def submit_pair(manager, *, base=None, uploads=None, project=None, retry_of=None
         agents.setdefault('assembly',{}).update(enabled=True,scheme_id=None,include_candidate_books=False)
         config.pop('_resolved_supplement',None)
         if not identical:
-            config.update(project_title='南北候选线路工程',start_name='线路起点',end_name='线路终点',photos=[],materials=[])
+            config.update(project_title='多方案候选线路工程' if named else '南北候选线路工程',start_name='线路起点',end_name='线路终点',photos=[],materials=[])
             agents['supplemental_file']=None
             agents['assembly'].pop('section_notes',None)
+        if case_name:
+            config['project_title'] = case_name
         for name in ('map.json','map.raw.json.gz'):
             shutil.copy2(seed/name,out/name)
         if (seed/'tiles').is_dir():
@@ -97,8 +123,8 @@ def submit_pair(manager, *, base=None, uploads=None, project=None, retry_of=None
         if hasattr(manager, 'model_settings'):
             manager.model_settings.snapshot(config, folder, credentials)
         write_json(folder/'config.json',config)
-        write_json(folder/'job.json',dict(id=jid,status='queued',account=account_snapshot(),project_id=project_id,project_version=project_version,source='kml',retry_of=retry_of,created_at=datetime.now().astimezone().isoformat(timespec='seconds'), title=config['project_title'],
-            routes=[dict(id=r['id'],km=LineString(r['path']).length/1000) for r in routes]))
+        write_json(folder/'job.json',dict(id=jid,status='queued',account=account_snapshot(),project_id=project_id,project_version=project_version,project_generation=project_generation,source='kml',case_id=case_id or jid,retry_of=retry_of,created_at=datetime.now().astimezone().isoformat(timespec='microseconds'), title=config['project_title'],
+            routes=[dict(id=r['id'],name=r['name'],km=LineString(r['path']).length/1000) for r in routes]))
         manager.pool.submit(manager.run,jid)
     except Exception:
         shutil.rmtree(folder)
@@ -112,12 +138,17 @@ def retry_pair(manager, jid):
         folder = manager.folder(jid)
         job = read_json(folder/'job.json')
         if job.get('source') != 'kml':
-            raise ValueError('此入口仅支持重新生成已导入的南北方案。')
+            raise ValueError('此入口仅支持重新生成已导入的线路方案。')
         if job['status'] not in {'failed', 'interrupted', 'cancelled', 'review_required'}:
             return jsonify(error='当前任务正在运行或已完成，无需重新生成。'), 409
+        scopes = report_project_scopes()
+        case_id,binding = case_record(manager,job)
+        owner = effective_case_owner(binding,scopes)
+        if owner != (binding.get('project_id',''),binding.get('project_version','')):
+            abort(409, description='原工程已删除，请先将案例归入当前工程，再重新生成。')
         if job.get('retry_id'):
             followup = read_json(manager.folder(job['retry_id'])/'job.json')
-            if followup['status'] in {'queued', 'running', 'cancelling'}:
+            if followup['status'] in {'queued', 'running', 'cancelling'} and effective_case_owner(case_record(manager,followup)[1],scopes)==owner:
                 return jsonify(id=followup['id'], status=followup['status']), 202
         config = read_json(folder/'config.json')
         for key in ('llm', 'vlm', 'quality_review'):
@@ -126,14 +157,20 @@ def retry_pair(manager, jid):
         for name, options in manager.base.get('agents', {}).items():
             if isinstance(options, dict) and 'llm' in options:
                 config.setdefault('agents', {}).setdefault(name, {})['llm'] = copy.deepcopy(options['llm'])
-        uploads = {}
-        for sid in ('upper', 'lower'):
+        named = any('name' in spec for spec in config['schemes'])
+        from werkzeug.datastructures import MultiDict
+        fields = MultiDict()
+        fields.update({'projectId':owner[0],'projectVersion':owner[1],'caseName':job.get('title','')})
+        uploads = MultiDict()
+        for spec in config['schemes']:
+            sid = spec['id']
             record = read_json(folder/'output'/sid/'response.json')
             path = Path(config.get('project_root', folder)) / record['source']
-            uploads[sid] = FileStorage(stack.enter_context(path.open('rb')), filename=path.name)
-        next_id = submit_pair(manager, base=config, uploads=uploads, retry_of=jid,
-                              project={'projectId':job.get('project_id',''),
-                                       'projectVersion':job.get('project_version','')})
+            uploads.add('routes' if named else sid, FileStorage(stack.enter_context(path.open('rb')), filename=path.name))
+            if named:
+                fields.add('routeName',spec['name'])
+        next_id = submit_pair(manager, base=config, uploads=uploads, retry_of=jid, case_id=case_id,
+                              project=fields)
         job['retry_id'] = next_id
         write_json(folder/'job.json', job)
         return jsonify(id=next_id, status='queued'), 202
@@ -142,12 +179,29 @@ def retry_pair(manager, jid):
 @lru_cache(maxsize=64)
 def result_preview(path, modified_ns, kind):
     data = read_json(path)
+    if kind == 'quality':
+        names={doc['id']:Path(doc['docx']).stem for doc in data.get('documents',[]) if doc.get('docx')}
+        notes=[]
+        for record in data.get('reviews',[]):
+            source, _, page=record['id'].partition('_page_')
+            label=names.get(source.removesuffix('_text'),source)
+            if page: label+=f' 第{int(page)}页'
+            if record.get('status')=='failed':
+                notes.append({'source':label,'level':'failed','text':'审阅调用失败，请查看任务日志。'})
+            for issue in (record.get('result') or {}).get('issues',[]):
+                notes.append({'source':label,'level':issue.get('severity'),'text':issue.get('description','')})
+        notes.extend({'source':'成稿校验','level':'blocking','text':check['check']}
+                     for check in data.get('checks',[]) if not check['passed'])
+        return dict(status=data['status'],failed=len(data.get('failed_reviews',[])),
+                    blocking=len(data.get('blocking_reviews',[])),notes=notes)
+    if kind == 'basemaps':
+        return {k:sum(f.get('kind')==k for f in data) for k in ('vector_map','satellite_map')}
     if kind == 'description':
-        return [[name, data[sid]['paragraphs'][0]['text'].split('。')[0]+'。']
-                for sid,name in [('upper','北方案'),('lower','南方案')] if data.get(sid,{}).get('paragraphs')]
+        return [[sid, v['paragraphs'][0]['text'].split('。')[0]+'。']
+                for sid,v in data.items() if v.get('paragraphs')]
     if kind == 'comparison':
         fields = {'线路长度/km','海拔分布','穿越生态保护红线/km','重要跨越','重要交叉跨越'}
-        return [row[:3] for row in data['matrix']['rows'] if row[0] in fields]
+        return [row[:-1] for row in data['matrix']['rows'] if row[0] in fields]
     if kind == 'compliance':
         return [[s['name'], '存在需复核冲突' if s['status']=='conflict_requires_review' else '资料待核',
                  '、'.join(c['topic'] for c in s['checks'] if c['status']=='conflict') or '详见章节报告',
@@ -222,7 +276,8 @@ def register(app, manager):
             job = read_json(path)
             if job.get('source') != 'kml':
                 continue
-            if 'projectId' in request.args and (job.get('project_id',''),job.get('project_version','')) != (
+            case_id,binding = case_record(manager,job)
+            if 'projectId' in request.args and effective_case_owner(binding,report_project_scopes()) != (
                     request.args['projectId'],request.args.get('projectVersion','')):
                 continue
             created = job.get('created_at')
@@ -231,11 +286,42 @@ def register(app, manager):
                 started = read_json(progress).get('started_at') if progress.is_file() else None
                 stamp = datetime.fromisoformat(started) if started else datetime.fromtimestamp(path.stat().st_mtime)
                 created = stamp.astimezone().isoformat(timespec='seconds')
-            jobs.append(dict(id=job['id'], title=job.get('title'), status=job['status'], created_at=created,
+            jobs.append(dict(id=job['id'], case_id=case_id, retry_of=job.get('retry_of'), routes=job.get('routes',[]), title=job.get('title'), status=job['status'], created_at=created,
+                             has_facts=(path.parent/'output/route_facts.json').is_file(),
                              has_report=(path.parent/'output/agents/assembly/result.json').is_file()))
         jobs.sort(key=lambda job: datetime.fromisoformat(job['created_at']).timestamp(), reverse=True)
-        jobs = jobs[:30]
+        if 'projectId' not in request.args:
+            jobs = jobs[:30]
         return jsonify(ids=[job['id'] for job in jobs], jobs=jobs)
+
+    @app.get('/api/kml-jobs/<jid>/project')
+    def case_owner(jid):
+        job=read_json(manager.folder(jid)/'job.json')
+        if job.get('source')!='kml':
+            abort(404)
+        owner=effective_case_owner(case_record(manager,job)[1],report_project_scopes())
+        return jsonify(project_id=owner[0], project_version=owner[1])
+
+    @app.post('/api/kml-jobs/<jid>/project')
+    def attach_case(jid):
+        body = request.get_json() or {}
+        owner = tuple(body.get(k) for k in ('projectId','projectVersion'))
+        if not all(isinstance(v,str) and v.strip() and len(v)<=200 for v in owner):
+            raise ValueError('请选择有效工程和版本')
+        with manager.lock:
+            path = manager.folder(jid)/'job.json'
+            job = read_json(path)
+            if job.get('source') != 'kml':
+                abort(404)
+            generation = case_project_generation(owner)
+            if body.get('projectGeneration') and body['projectGeneration']!=generation:
+                abort(409, description='工程已重建，请重新选择工程。')
+            case_id,binding = case_record(manager,job)
+            existing = effective_case_owner(binding,report_project_scopes())
+            if any(existing) and existing != owner:
+                return jsonify(error='此案例已归入其他工程版本，请刷新列表。'),409
+            write_json(manager.folder(case_id)/'case-project.json',dict(project_id=owner[0],project_version=owner[1],project_generation=generation))
+        return jsonify(id=jid)
 
     @app.get('/api/kml-jobs/<jid>/letter-candidates')
     def letter_candidates(jid):
@@ -244,8 +330,9 @@ def register(app, manager):
         job = read_json(folder/'job.json')
         if job.get('source') != 'kml':
             abort(404)
-        if (request.args.get('projectId',''), request.args.get('projectVersion','')) != (
-                job.get('project_id',''), job.get('project_version','')):
+        owner = effective_case_owner(case_record(manager,job)[1],report_project_scopes())
+        if (app.config['WORKSPACE_AUTH'] and not owner[0]) or owner != (
+                request.args.get('projectId',''),request.args.get('projectVersion','')):
             return jsonify(error='报告与当前工程或版本不一致，请切换到对应工程。'), 409
         path = folder/'output/route_facts.json'
         if not path.is_file():
@@ -275,11 +362,14 @@ def register(app, manager):
         job=read_json(folder/'job.json')
         if job.get('source')!='kml':
             abort(404)
+        job['case_id'],binding=case_record(manager,job)
+        job['project_generation']=binding.get('project_generation')
+        job['project_id'],job['project_version']=effective_case_owner(binding,report_project_scopes())
         out=folder/'output'
         progress=out/'report_job.json'
         active=out/'agents/agent_run.json'
         groups={}
-        for key,(plugin,stems) in GROUPS.items():
+        for key,(plugin,stems) in job_groups(job).items():
             files=[]
             if (out/'agents'/plugin/'result.json').is_file() or (key=='description' and (out/'validation.json').is_file()):
                 for stem in stems:
@@ -295,14 +385,18 @@ def register(app, manager):
             path=out/name
             if path.is_file():
                 previews[kind]=result_preview(path,path.stat().st_mtime_ns,kind)
+        labels = {r['id']:r.get('name') for r in job.get('routes',[])}
+        if 'description' in previews:
+            previews['description'] = [[labels.get(sid) or {'upper':'北方案','lower':'南方案'}.get(sid,sid), text]
+                                       for sid,text in previews['description']]
         review_path = out/'quality_review.json'
         review = None
         if review_path.is_file():
-            result = read_json(review_path)
-            review = dict(status=result['status'], failed=len(result.get('failed_reviews', [])),
-                          blocking=len(result.get('blocking_reviews', [])))
-        book=task_reviewed_book(folder,out/(GROUPS['description'][1][0]+'.docx'),out/(GROUPS['assembly'][1][0]+'.docx'))
+            review = result_preview(review_path,review_path.stat().st_mtime_ns,'quality')
+        book=task_reviewed_book(folder,out/(GROUPS['description'][1][0]+'.docx'),out/(job_groups(job)['assembly'][1][0]+'.docx'))
         error = data.get('error') or job.get('failure_reason')
         if not error and job['status']=='failed':
             error = '任务生成失败，请查看任务日志。'
-        return jsonify(**job,review=review,reviewed_book=book,summary=previews.pop('summary',[]),previews=previews,has_map=(out/'figures/overview.jpg').is_file(),stage=data.get('stage'),error=error,active=read_json(active).get('active') if active.exists() else None,groups=groups)
+        manifest=out/'figure_manifest.json'
+        basemaps=result_preview(manifest,manifest.stat().st_mtime_ns,'basemaps') if manifest.is_file() else {}
+        return jsonify(**job,basemaps=basemaps,review=review,reviewed_book=book,summary=previews.pop('summary',[]),previews=previews,has_map=(out/'figures/overview.jpg').is_file(),stage=data.get('stage'),error=error,active=read_json(active).get('active') if active.exists() else None,groups=groups)

@@ -176,6 +176,7 @@ def create_app(config_path,job_root, *, authenticated=True):
         if request.method not in ('GET','HEAD','OPTIONS') and request.headers.get('Origin'):
             from urllib.parse import urlparse
             if urlparse(request.headers['Origin']).netloc!=request.host and request.headers['Origin']!=os.environ.get('RRA_PUBLIC_ORIGIN'):abort(403)
+        if request.endpoint=='upload':request.max_content_length=13*1024*1024
         if request.endpoint=='workspace_api':request.max_content_length=15*1024*1024
     if authenticated:
         register_gateway(app)
@@ -191,7 +192,7 @@ def create_app(config_path,job_root, *, authenticated=True):
                     404:'接口、任务或文件不存在。', 405:'此操作不支持当前请求方式。',
                     413:'上传内容超过大小限制，请缩小文件后重试。',
                     415:'请求内容格式无效，请使用 JSON。', 500:'服务处理失败，请查看后台日志后重试。'}
-        return jsonify(error=messages.get(exc.code, '服务请求失败，请稍后重试。')), exc.code
+        return jsonify(error=exc.description if exc.code in (409,503) else messages.get(exc.code, '服务请求失败，请稍后重试。')), exc.code
     @app.get('/api/health')
     def health():
         return jsonify(status='ok', job_workers=1, model_concurrency=15,

@@ -41,7 +41,7 @@ test('首函和未授权的后续函件检索前排除整个历史来源，授�
   assert.equal(result.status,'empty');
   const {sql,params}=calls.at(-1);
   assert.match(sql,/COALESCE\(d\.metadata->>'direction','outgoing'\)='outgoing'/);
-  assert.equal(sql.includes("d.metadata->>'sources'"),filtered);
+  assert.equal(sql.includes('sibling.content ~*'),filtered);
   if(filtered){
    assert.deepEqual(params.slice(-2),[comparisonReferencePattern,comparisonSourcePattern]);
    assert.match(sql,/t\.content,t\.index_text/);

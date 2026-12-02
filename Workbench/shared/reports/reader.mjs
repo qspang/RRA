@@ -1,3 +1,4 @@
+import {lastScheme,rememberScheme,reportKey,workspaceProject} from './selection.mjs';
 import {reportPages} from '../../modules/registry.mjs';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(url,body){
@@ -10,23 +11,30 @@ async function api(url,body){
 window.addEventListener('popstate',()=>{
   for(const reader of document.querySelectorAll('.rd-reader'))reader.parentElement.dispatchEvent(new Event('rd-location'));
 });
-export async function reader(host,jid,agent){
+export async function reader(host,jid,agent,routes){
   const page=reportPages[agent];
-  const documents=page?.documents;
+  const documents=page?.documents && routes?.length ? Object.fromEntries(routes.map(r=>[r.id,r.name||page.documents[r.id]])) : page?.documents;
   let kind=documents?Object.keys(documents)[0]:agent,section=0,doc,sections,seq=0;
-  const key='rd-position/'+jid+'/'+agent;
+  const project=workspaceProject();
+  const key=reportKey(project,'rd-position/'+jid+'/'+agent);
   let memory={};
   try{memory=JSON.parse(sessionStorage.getItem(key))||{};}catch{}
   const accepts=k=>documents?Object.hasOwn(documents,k):k===agent;
   const locationFits=()=>!new URL(location.href).searchParams.has('job')||new URL(location.href).searchParams.get('job')===jid;
   const specified=new URL(location.href).searchParams.get('doc');
-  if(accepts(specified))kind=specified;else if(accepts(memory.kind))kind=memory.kind;
+  if(accepts(specified))kind=specified;
+  else if(documents && accepts(lastScheme(project,jid)))kind=lastScheme(project,jid);
+  else if(accepts(memory.kind))kind=memory.kind;
   function positionUrl(k,i){
     const url=new URL(location.href);
     url.searchParams.set('job',jid);url.searchParams.set('doc',k);url.searchParams.set('at',String(i+1));url.searchParams.delete('chapter');
     return url;
   }
   function remember(){
+    if(host.isConnected){
+      const route=routes?.find((r,i)=>sections[section]?.title.startsWith('3.3.'+(i+1)+' ')&&sections[section].title.includes(r.name||({upper:'北方案',lower:'南方案'})[r.id]));
+      if(documents||route)rememberScheme(project,jid,documents?kind:route.id);
+    }
     memory={...memory,kind,[kind]:{source:doc.source,index:section}};
     sessionStorage.setItem(key,JSON.stringify(memory));
   }
@@ -134,7 +142,7 @@ export async function reader(host,jid,agent){
     return html.join('');
   }
   function relatedLink(title){
-    const number=title.match(/^3\.3\.[12](?=\s)/)?.[0];
+    const number=title.match(/^3\.3\.\d+(?=\s.*路径)/)?.[0];
     if(!number||!['description','assembly'].includes(kind))return '';
     const url=new URL(location.href),toBook=kind==='description';
     if(toBook&&!host.closest('.rd-report')?.querySelector('.rd-book'))return '';
@@ -149,7 +157,7 @@ export async function reader(host,jid,agent){
       const url=base()+'book-',q='?edition='+encodeURIComponent(doc.book.edition);
       links='<a href="'+url+'pdf'+q+'&amp;view=1" target="_blank" rel="noopener">预览审校合册</a> <a href="'+url+'docx'+q+'">合册 Word ↓</a> <a href="'+url+'pdf'+q+'">合册 PDF ↓</a>';
     }
-    return '<div class="rd-reviewed"><strong>审校合册</strong><small>汇入描述、比选及南北合规分册已保存的段落</small>'+
+    return '<div class="rd-reviewed"><strong>审校合册</strong><small>汇入描述、比选及各方案合规分册已保存的段落</small>'+
       (links||'<button type="button" data-assemble>生成审校合册</button>')+'<span role="status"></span></div>';
   }
   function paint(){
@@ -177,7 +185,7 @@ export async function reader(host,jid,agent){
       if(!sections.length){host.textContent='此文档没有可读章节。';return;}
       section=position();remember();
       paint();
-    }catch(e){host.textContent=e.message;}
+    }catch(e){if(ticket===seq)host.textContent=e.message;}
   }
   function edit(b){
     const endpoint=base(),source=doc.source,version=doc.version;

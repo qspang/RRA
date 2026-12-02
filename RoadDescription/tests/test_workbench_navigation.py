@@ -1,85 +1,157 @@
-"""Browser regression for report section links, task switching, and draft recovery."""
-import json
-from pathlib import Path
-import shutil
-import threading
+"""Click through real projects, cases, drafts and account changes in the shared UI."""
 import uuid
 
 from docx import Document
-import pytest
 import pymupdf
-from werkzeug.serving import make_server
 
+from road_description.io import write_json
 from road_description.report_files import GROUPS
-from road_description.service import create_app
+from workbench_browser import workbench_browser
 
 
-def test_navigate_back_to_same_job_chapter_and_draft(tmp_path):
-    playwright = pytest.importorskip('playwright.sync_api')
-    source = Path(__file__).resolve().parents[1]
-    if not (source/'frontend_integration/route-planning-agent/dist/index.html').is_file():
-        pytest.skip('需要本机工作台前端')
-    config = tmp_path/'config.json'
-    config.write_text('{}')
-    jobs = tmp_path/'jobs'
+def seed_reports(jobs, project):
     ids = []
-    for i in range(2):
+    for index in range(2):
         jid = uuid.uuid4().hex
         ids.append(jid)
         folder = jobs/jid
-        folder.mkdir(parents=True)
-        (folder/'job.json').write_text(json.dumps(dict(id=jid,title=f'工程{i}',source='kml',status='completed',
-                                                      created_at=f'2026-01-0{i+1}T10:00:00+08:00')))
-        for key in ['description','assembly']:
+        write_json(folder/'job.json', dict(id=jid, title='同名案例', source='kml', status='completed',
+                   project_id=project['id'], project_version=project['version'],
+                   project_generation=project['generation'], created_at=f'2026-01-0{index+1}T10:00:00+08:00'))
+        for key in ('description', 'assembly'):
             plugin, stems = GROUPS[key]
-            result = folder/'output/agents'/plugin/'result.json'
-            result.parent.mkdir(parents=True)
-            result.write_text('{}')
+            write_json(folder/'output/agents'/plugin/'result.json', {})
             doc = Document()
-            if key=='assembly':
+            if key == 'assembly':
                 doc.add_paragraph('3.3.2 南方案路径 ········ 3')
-            for title in ['3.3.1 北方案路径','3.3.2 南方案路径']:
+            for title in ('3.3.1 北方案路径', '3.3.2 南方案路径'):
                 doc.add_heading(title)
-                doc.add_paragraph(f'工程{i} {title}待核。')
+                doc.add_paragraph(f'案例{index} {title}待核。')
             path = folder/'output'/(stems[0]+'.docx')
             doc.save(path)
             with pymupdf.open() as pdf:
                 pdf.new_page()
                 pdf.save(path.with_suffix('.pdf'))
-    with playwright.sync_playwright() as pw:
-        binary = shutil.which('google-chrome') or pw.chromium.executable_path
-        if not Path(binary).exists():
-            pytest.skip('需要 Chrome 或 Playwright Chromium')
-        browser = pw.chromium.launch(executable_path=binary)
-        server = make_server('127.0.0.1',0,create_app(config,jobs,authenticated=False),threaded=True)
-        thread = threading.Thread(target=server.serve_forever,daemon=True)
-        thread.start()
-        try:
-            page = browser.new_page()
-            page.goto(f'http://127.0.0.1:{server.server_port}/workbench/#overview')
-            page.get_by_role('link',name='阅读路径描述').click()
-            page.locator('#rd-history').select_option(ids[0])
-            reader = page.locator('#rd-reading')
-            reader.locator('.toc-entry').filter(has_text='3.3.2').click()
-            reader.get_by_role('link',name='查看合册原稿中的本节').click()
-            book = page.locator('.rd-book-body')
-            playwright.expect(book.locator('.rd-paper h2')).to_have_text('3.3.2 南方案路径')
-            playwright.expect(book.locator('.toc-entry').filter(has_text='3.3.2')).to_have_count(1)
-            book.get_by_role('link',name='打开本节路径描述与审校').click()
-            reader.locator('[data-start]').click()
-            editor = page.locator('dialog.rd-editor')
-            editor.locator('textarea').fill('尚未保存的南方案草稿。')
-            page.reload()
-            reader.locator('[data-start]').click()
-            playwright.expect(editor.locator('textarea')).to_have_value('尚未保存的南方案草稿。')
-            page.once('dialog',lambda modal:modal.accept())
-            editor.locator('[data-close]').click()
-            page.locator('#rd-demo').click()
-            page.get_by_role('button',name='查看报告任务').click()
-            playwright.expect(page.locator('#rd-history')).to_have_value(ids[0])
-            playwright.expect(reader.locator('.rd-paper h2')).to_have_text('3.3.2 南方案路径')
-        finally:
-            browser.close()
-            server.shutdown()
-            thread.join()
-            server.server_close()
+    return ids
+
+
+def test_project_tabs_chapter_links_and_private_draft(tmp_path, monkeypatch):
+    with workbench_browser(tmp_path, monkeypatch) as (pw, browser, base, password):
+        page = browser.new_context().new_page()
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        manage = 'header [data-action=manage-projects]'
+        def login(username):
+            page.locator('[name=username]').fill(username)
+            page.locator('[name=password]').fill(password)
+            page.locator('#signin-form button').click()
+            pw.expect(page.locator(manage)).to_be_visible()
+
+        def new_project(tab, name):
+            tab.locator(manage).click()
+            tab.locator('[data-action=new-project]').click()
+            tab.locator('#project-form [name=name]').fill(name)
+            tab.locator('#project-form-submit').click()
+            pw.expect(tab.locator(manage)).to_contain_text(name)
+            return tab.evaluate('JSON.parse(document.body.dataset.workspaceProject)')
+
+        page.goto(base+'/workbench/#letters')
+        login('test-admin')
+        alpha = new_project(page, '工程甲')
+        ids = seed_reports(tmp_path/'jobs', alpha)
+        other = page.context.new_page()
+        other.on('pageerror', lambda error: errors.append(str(error)))
+        other.goto(base+'/workbench/#overview')
+        beta = new_project(other, '工程乙')
+        # A project created in the other tab appears without refreshing this page.
+        page.locator(manage).click()
+        pw.expect(page.locator('.project-list-row').filter(has_text='工程乙')).to_be_visible()
+        page.keyboard.press('Escape')
+        page.reload()
+        pw.expect(page.locator(manage)).to_contain_text('工程甲')
+        page.locator('.sidebar [data-page=overview]').click()
+        cases = page.locator('[data-project-cases] tbody tr')
+        pw.expect(cases).to_have_count(2)
+        cases.locator(f'a[href*="{ids[0]}"]').click()
+        page.locator('.sidebar [data-page=description]').click()
+        reader = page.locator('#rd-reading')
+        reader.locator('.toc-entry').filter(has_text='3.3.2').click()
+        reader.get_by_role('link', name='查看合册原稿中的本节').click()
+        book = page.locator('.rd-book-body')
+        pw.expect(book.locator('.rd-paper h2')).to_have_text('3.3.2 南方案路径')
+        pw.expect(book.locator('.toc-entry').filter(has_text='3.3.2')).to_have_count(1)
+        book.get_by_role('link', name='打开本节路径描述与审校').click()
+        pw.expect(reader.locator('.rd-paper h2')).to_have_text('3.3.2 南方案路径')
+        reader.locator('[data-start]').click()
+        editor = page.locator('dialog.rd-editor')
+        private = '工程甲中管理员尚未保存的南方案草稿。'
+        editor.locator('textarea').fill(private)
+        page.reload()
+        reader.locator('[data-start]').click()
+        pw.expect(editor.locator('textarea')).to_have_value(private)
+        page.reload()
+        page.locator('#rd-history').select_option(ids[1])
+        pw.expect(reader.locator('.rd-paper')).to_contain_text('案例1')
+        page.go_back()
+        pw.expect(page.locator('#rd-history')).to_have_value(ids[0])
+        pw.expect(reader.locator('.rd-paper')).to_contain_text('案例0')
+        page.go_forward()
+        pw.expect(page.locator('#rd-history')).to_have_value(ids[1])
+        page.go_back()
+        assert page.request.post(base+'/api/v1/admin/users',
+                                 data={'username':'engineer','password':password}).ok
+        page.locator('[data-action=account-logout]').click()
+        pw.expect(other.locator('#signin-form')).to_be_visible()
+        login('engineer')
+        pw.expect(other.locator('.account-role')).to_contain_text('普通用户')
+        pw.expect(page.locator(manage)).to_contain_text('工程甲')
+        reader.locator('.toc-entry').filter(has_text='3.3.2').click()
+        reader.locator('[data-start]').click()
+        pw.expect(editor.locator('textarea')).to_have_value('案例0 3.3.2 南方案路径待核。')
+        editor.locator('[data-close]').click()
+        page.locator('[data-action=account-logout]').click()
+        login('test-admin')
+        reader.locator('[data-start]').click()
+        pw.expect(editor.locator('textarea')).to_have_value(private)
+        page.once('dialog', lambda modal: modal.accept())
+        editor.locator('[data-close]').click()
+        # Changing views via browser history must dismiss the old view's modal.
+        page.locator('.sidebar [data-page=letters]').click()
+        page.locator(manage).click()
+        page.go_back()
+        pw.expect(page.locator('#dialog')).not_to_be_visible()
+        pw.expect(page.locator('#rd-history')).to_have_value(ids[0])
+
+        # Return to A before a slow case list for B completes.
+        pending = []
+        delayed = '**/api/kml-jobs/recent?projectId='+beta['id']+'&*'
+        page.route(delayed, lambda route: pending.append(route))
+        def choose(name):
+            page.locator(manage).click()
+            page.locator('.project-list-row').filter(has_text=name).locator('[data-action=select-project]').click()
+
+        with page.expect_request(lambda req: beta['id'] in req.url and '/recent?' in req.url):
+            choose('工程乙')
+        pw.expect(page.locator(manage)).to_contain_text('工程乙')
+        choose('工程甲')
+        pw.expect(page.locator('#rd-history')).to_have_value(ids[0])
+        with page.expect_response(lambda res: beta['id'] in res.url and '/recent?' in res.url):
+            pending[0].continue_()
+        pw.expect(reader.locator('.rd-paper')).to_contain_text('案例0')
+        pw.expect(page.locator('#rd-history option')).to_have_count(2)
+        page.unroute(delayed)
+        other.reload()
+        pw.expect(other.locator(manage)).to_contain_text('工程乙')
+        other.locator('.sidebar [data-page=overview]').click()
+        pw.expect(other.locator('[data-project-cases]')).to_contain_text('暂无线路案例')
+        # A recreated project with the same ID/version still needs a new selection.
+        records=page.request.get(base+'/api/v1/projects').json()['records']
+        record=next(r for r in records if r['entry']['context']['project']['id']==beta['id'])
+        assert page.request.post(base+'/api/v1/projects',data={
+            'action':'delete','key':record['key'],'expectedRevision':record['revision'],
+            'expectedGeneration':record['generation']}).ok
+        recreated=page.request.post(base+'/api/v1/projects',data={'entry':record['entry'],'workingCopies':{}})
+        assert recreated.ok and recreated.json()['generation']!=record['generation']
+        other.reload()
+        pw.expect(other.locator(manage)).to_contain_text('选择工程')
+        assert not errors

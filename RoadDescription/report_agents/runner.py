@@ -31,7 +31,12 @@ def run_agents(config_path, selected=None, description_ready=False, *, context=N
                 ctx.cache["route_maps"] = [im for im in result["figures"] if im["kind"] in ("vector_map", "satellite_map")]
             log.event('agent_completed',agent=identifier,status=result['status'],documents=len(result['documents']))
             destination = ctx.output/identifier/'result.json'
-            result.update(agent=agent.manifest, provenance=ctx.provenance)
+            manifest = dict(agent.manifest)
+            if identifier in ('route_description','route_comparison'):
+                count = len(ctx.facts['schemes'])
+                sections = [f'3.3.{i+1}' for i in range(count)]
+                manifest['sections'] = sections if identifier=='route_description' else ['3.3', *sections, f'3.3.{count+1}']
+            result.update(agent=manifest, provenance=ctx.provenance)
             write_json(destination, result)
             state['results'][identifier] = {'result_json': str(destination), 'documents': result['documents'],
                                              'status': result['status']}

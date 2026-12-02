@@ -56,3 +56,14 @@
 .model-config-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.model-config-grid input{min-width:0;width:100%}@media(max-width:600px){.model-config-grid{grid-template-columns:1fr}}
 #report-model-form input[type=password]{border:1px solid #d7e4da;background:#fff;border-radius:5px;padding:9px 11px;color:var(--ink);min-width:0}
 #report-model-form .model-settings-options{gap:8px;margin-top:4px;padding-top:12px}
+
+.workspace-project-trigger{min-width:0;max-width:min(32vw,350px)}.workspace-project-trigger span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.workspace-project-trigger b{flex:none}@media(max-width:720px){.workspace-project-trigger span{display:none}.top-tools{gap:4px}}
+
+.workspace-cases { margin: 20px 0; }
+.workspace-cases [data-project-cases] { overflow-x: auto; padding: 0 18px 14px; }
+.workspace-cases table { border-collapse: collapse; width: 100%; text-align: left; }
+.workspace-cases th, .workspace-cases td { padding: 10px; border-bottom: 1px solid #e1e8e4; }
+.workspace-cases a { color: #245642; }
+
+.workspace-cases .rd-case-id { display: block; color: #596b61; font-weight: normal; }
+.workspace-cases details { margin-top: 5px; font-weight: normal; }

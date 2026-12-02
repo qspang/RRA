@@ -541,6 +541,37 @@ python -m road_description --config configs/config.case-reproduce.json
 
 ## 接口、资料与校验
 
+### 公网工作台连接独立计算机上的规划器
+
+RRA 接收工程和起终点，计算机上的 `opt_v56` 验证坐标、按走廊控制点求解，RRA 收取真实候选路线与地图快照，再执行 GIS 分析、模型调用和 Word/PDF 合册。规划器与报告侧的工程数据需覆盖同一区域，坐标使用规划地图的本地 X、Y（米）。公网机器仍需保留报告侧的 `roaddata`、归档与成稿空间，并承担 GIS 和排版开销。
+
+1. 在装有 `opt_v56` 和工程预处理数据的计算机上启动服务。本机可在已激活 `route_opt` 的终端执行：
+
+   ```bash
+   cd /home/ubnutu/sysu/opt_vv/opt_v56
+   ROUTE_LOCAL_CPU_AFFINITY=inherit taskset -c 2,4,12,14 bash tools/run_local.sh
+   ```
+
+2. 两台机器已有互通的内网时，把报告服务的 `RRA_PLANNER_URL` 设为可达的规划器地址。若计算机只有出站 SSH，在计算机的另一个终端建立转发。以下 `rra-tunnel` 代表服务器上已有且允许端口转发的 SSH 账号，请替换为实际账号。保持该连接运行。
+
+   ```bash
+   ssh -NT -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+     -R 127.0.0.1:15000:127.0.0.1:5000 rra-tunnel@47.242.234.84
+   ```
+
+3. 在公网服务器上运行 `curl -fsS http://127.0.0.1:15000/api/health` 检查转发。给 RRA **服务进程**设置 `RRA_PLANNER_URL=http://127.0.0.1:15000`，优先于报告 JSON 的 `planner_url`。若规划器启用了鉴权，另在 RRA 服务的私有环境文件设置 `ROAD_PLANNER_TOKEN` 为规划器的访问令牌。使用 systemd 时，可用 `systemctl edit rra-workbench.service` 加入以下覆盖项，再运行 `systemctl daemon-reload` 与 `systemctl restart rra-workbench.service`。重启前等正在生成的报告完成。
+
+   ```ini
+   [Service]
+   Environment="RRA_PLANNER_URL=http://127.0.0.1:15000"
+   ```
+
+4. 登录工作台，进入「项目总览 → 本工程的线路案例 → 按起终点规划」。页面通过 `GET /api/planner/status` 检查计算机连接及预处理地图读取权限。填写起终点并提交后，可点「在工程中查看本次案例」查看报告、进度和日志。每次新提交生成独立案例，重试则在同一案例下保留前一次记录。
+
+坐标表单提交后的地址含任务编号，刷新页面可恢复任务状态、日志及下载链接。求解中断时，「重新规划并生成报告」使用同一起终点和走廊参数。求解已经完成、报告失败或待复核时，「使用原线路重新生成」会校验两条路线响应的 SHA-256，复用该案例的地图快照和线路，并按当前模型配置重新生成报告。资料缺失或校验失败会提示核对归档。
+
+只有实时坐标求解需要接通计算机。断线时可以直接在工程总览导入 2 至 6 条已有 KML/JSON，使用报告侧同版地图快照。已有线位无须再次求解。启用在线卫星底图时还需对应影像服务可达，仅使用本地 GIS 底图时设置报告配置 `use_satellite: false`。
+
 ```bash
 RRA_REPORT_CONFIG=configs/config.local.json bash run_all.sh 5010
 ```

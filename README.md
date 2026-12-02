@@ -118,6 +118,6 @@ git push -u origin feature/route-comparison
 | --- | --- |
 | 参与代码开发 | 仓库地址、访问权限和约定的分支。已提交并推送的代码可以直接克隆。 |
 | 用同一工程生成报告 | 按清单交接 GIS 数据和参考资料，并配套提供 `RoadDescription/outputs/kml_seed/map.json`、`map.raw.json.gz` 两份地图快照。新机器按示例创建本地配置、设置自己的模型凭据，并安装 Python 环境和 LibreOffice。[工程数据清单](RoadDescription/roaddata/README.md) |
-| 联调前端或规划器 | 工作台随 RRA 仓库交付。用起终点重新求解时，需在本机或接口可达的机器上启动独立的 `opt_v56` 规划服务。已有南北 KML 时，可用对应的本地地图快照生成报告。[工作台部署](RoadDescription/README.md) |
+| 联调前端或规划器 | 公网可只部署工作台与报告数据。用起终点求解时，通过内网或 SSH 转发接入计算机上的 `opt_v56`，在报告服务进程设置 `RRA_PLANNER_URL`。在工程总览可以按起终点规划，也可直接导入已有 KML/JSON。[分机部署与验证](RoadDescription/README.md#公网工作台连接独立计算机上的规划器) |
 
 如果通过移动硬盘交接，完整复制包含隐藏目录 `.git` 的 `RRA/` 可以保留提交历史和远端配置。复制前在源机用 `git status -sb` 确认未提交改动，并单独处理 `.secrets/`、`.env` 和本机配置：文件复制工具也会拷走被 Git 忽略的内容。接收人在副本中用 `git remote -v`、`git status -sb` 核对仓库，再重建本机运行环境。

@@ -2,7 +2,7 @@ import argparse
 from pathlib import Path
 import time
 
-from .io import read_json,write_json,public_data,archive_map, config_root
+from .io import read_json,read_report_config,write_json,public_data,archive_map, config_root
 from .planner import PlannerClient,report_scheme
 from .facts import Catalog,extract_facts,label_schemes
 from .narrative import compose,inspect_photo
@@ -16,11 +16,18 @@ from .startup import print_startup_notices
 
 def run(config_path,plan=False,description_only=False):
     config_path=Path(config_path).resolve();root=config_root(config_path)
-    config=read_json(config_path)
+    config=read_report_config(config_path)
     print_startup_notices(config, root, planning=plan)
     if config.get('route_generation',{}).get('enabled') and (plan or not config.get('schemes')):
         from .automatic_routes import generate_two_routes
-        resolved=generate_two_routes(config_path,force=plan)
+        progress = root/config['output_dir']/'report_job.json'
+        state = dict(stage='planning_routes', started_at=time.strftime('%Y-%m-%d %H:%M:%S'))
+        write_json(progress,state)
+        try:
+            resolved=generate_two_routes(config_path,force=plan)
+        except Exception:
+            write_json(progress,dict(state,stage='failed',error='坐标求解未完成，请在任务日志核对规划器连接、工程地图与走廊约束。'))
+            raise
         return run(resolved,plan=False,description_only=description_only)
     prepare_model_config(config,root)
     if config.get('soffice') and '/' in config['soffice']:

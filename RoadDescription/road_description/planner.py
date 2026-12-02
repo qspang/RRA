@@ -32,6 +32,26 @@ class PlannerError(RuntimeError):
     pass
 
 
+def planner_status(endpoint):
+    if not endpoint:
+        return {'state':'unconfigured', 'message':'尚未配置路径规划服务地址。'}
+    client = PlannerClient(endpoint)
+    try:
+        health = client.call('GET', '/api/health', timeout=2)
+        if health.get('status') != 'ok' or 'tower_cost_model_version' not in health:
+            return {'state':'incompatible', 'message':'已连接的服务未返回 opt_v56 健康信息，请核对地址。'}
+        meta = client.call('GET', '/api/map/meta', timeout=3)
+        if not meta.get('preprocess_mode') or not meta.get('map_cache_key'):
+            return {'state':'map_unavailable', 'message':'规划器已连接，请在计算机上加载工程预处理地图。'}
+        return {'state':'ready', 'message':'规划器已连接，工程预处理地图已加载。'}
+    except PlannerError:
+        if (client.last_failure or {}).get('status_code') in (401, 403):
+            return {'state':'unauthorized', 'message':'规划器拒绝访问，请核对报告服务的 ROAD_PLANNER_TOKEN。'}
+        return {'state':'unavailable', 'message':'路径规划服务暂不可达，请检查计算机上的服务和网络连接。'}
+    finally:
+        client.session.close()
+
+
 class PlannerClient:
     def __init__(self, base_url, token=None):
         self.base = base_url.rstrip('/')

@@ -99,8 +99,10 @@ export async function logOut() {
 }
 
 async function startAccountWorkspace(user) {
- if (new URLSearchParams(location.search).get('open')==='coordinates') {
-  location.replace('/coordinates');
+ const query=new URLSearchParams(location.search);
+ if (query.get('open')==='coordinates') {
+  query.delete('open');
+  location.replace('/coordinates'+(query.size?'?'+query.toString():''));
   return;
  }
  currentAccount = user;

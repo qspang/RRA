@@ -8,7 +8,7 @@ import numpy as np
 from shapely.geometry import LineString
 
 from .facts import canonical_path, pair_schemes
-from .io import read_json, write_json, archive_map, file_hash, public_data, digest, config_root
+from .io import read_json, read_report_config, write_json, archive_map, file_hash, public_data, digest, config_root
 from .planner import PlannerClient, select_scheme
 
 
@@ -55,25 +55,29 @@ def choose_pair(candidates, minimum=150):
 
 def generate_two_routes(config_path, force=False):
     config_path=Path(config_path).resolve();root=config_root(config_path)
-    config=read_json(config_path);settings=config.get('route_generation',{})
+    config=read_report_config(config_path);settings=config.get('route_generation',{})
     config['route_source']='planner'
     out=(root/config['output_dir']).resolve();out.mkdir(parents=True,exist_ok=True)
     resolved=config_path.with_name(config_path.stem+'.resolved.json')
-    fingerprint=digest({k:config.get(k) for k in ('start','end','request','dataset','route_generation')})
+    inputs={k:config.get(k) for k in ('start','end','request','dataset','route_generation')}
+    fingerprint=digest(dict(inputs,planner_url=config['planner_url']))
     prior_path=out/'route_generation.json'
-    if not force and prior_path.exists() and resolved.exists():
-        prior=read_json(prior_path)
-        if prior.get('status')=='completed' and prior.get('input_sha256')==fingerprint:
-            for item in prior['selected']:
-                response_path=out/item['id']/'response.json'
-                if file_hash(response_path)!=item['response_sha256']:
-                    raise ValueError('已选方案归档发生变化，请重新生成')
-                select_scheme(read_json(response_path))
-            config['schemes']=read_json(resolved)['schemes']
-            config['route_generation']['resolved']=True
-            write_json(resolved,config)
-            print('自动双方案已完成，复用本次真实结果',flush=True)
-            return resolved
+    prior = read_json(prior_path) if prior_path.exists() else {}
+    resume = not force and prior.get('input_sha256') == fingerprint
+    # Older completed runs recorded the endpoint in the resolved configuration only.
+    if not force and prior.get('input_sha256') == digest(inputs) and resolved.exists():
+        resume = read_json(resolved).get('planner_url') == config['planner_url']
+    if resume and resolved.exists() and prior.get('status')=='completed':
+        for item in prior['selected']:
+            response_path=out/item['id']/'response.json'
+            if file_hash(response_path)!=item['response_sha256']:
+                raise ValueError('已选方案归档发生变化，请重新生成')
+            select_scheme(read_json(response_path))
+        config['schemes']=read_json(resolved)['schemes']
+        config['route_generation']['resolved']=True
+        write_json(resolved,config)
+        print('自动双方案已完成，复用本次真实结果',flush=True)
+        return resolved
     client=PlannerClient(config['planner_url'])
     health,map_data=client.initialize()
     write_json(out/'health.json',health);archive_map(out,map_data)
@@ -115,13 +119,16 @@ def generate_two_routes(config_path, force=False):
         state['attempts'].append(attempt);write_json(prior_path,state)
         print(f"自动候选 {index}: {candidate['side']} {candidate['point']}",flush=True)
         try:
-            if not force and (folder/'response.json').exists() and (folder/'request.json').exists():
+            evidence = folder/'input_digest.json'
+            if resume and evidence.exists() and read_json(evidence)==fingerprint and (folder/'response.json').exists() and (folder/'request.json').exists():
                 saved=read_json(folder/'request.json')
                 if all(saved.get(k)==v for k,v in request.items()):
                     response=read_json(folder/'response.json')
                 else:raise ValueError('候选缓存参数不一致，需指定重新规划')
             else:
+                evidence.unlink(missing_ok=True)
                 response=client.plan(request,folder,max_seconds=float(settings.get('attempt_timeout_s',360)))
+                write_json(evidence,fingerprint)
             scheme=select_scheme(response);line=canonical_path(scheme,start)
             if line.length>direct*float(settings.get('maximum_length_ratio',1.8)):
                 raise ValueError('候选绕行长度超过本次搜索阈值')

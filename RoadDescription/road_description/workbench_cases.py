@@ -1,5 +1,24 @@
 """Resolve one stable case and its project binding across report-generation attempts."""
 from .io import read_json
+from .workspace_session import case_project_generation
+from flask import abort
+
+
+def is_report_case(job):
+    return job.get('source') in ('kml', 'planner')
+
+
+def project_binding(fields):
+    owner = [fields.get(k, '') for k in ('projectId', 'projectVersion')]
+    if any(not isinstance(v, str) or len(v)>200 for v in owner):
+        raise ValueError('工程编号和版本须为200字符以内的文本')
+    project_id, version = (v.strip() for v in owner)
+    if bool(project_id) != bool(version):
+        raise ValueError('工程编号与版本须同时提供')
+    generation = case_project_generation((project_id, version)) if project_id else None
+    if fields.get('projectGeneration') and fields['projectGeneration'] != generation:
+        abort(409, description='工程已重建，请重新选择工程。')
+    return dict(project_id=project_id, project_version=version, project_generation=generation)
 
 
 def case_record(manager, job):

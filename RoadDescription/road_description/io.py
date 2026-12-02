@@ -1,10 +1,19 @@
 import hashlib
 import json
+import os
 from pathlib import Path
 
 
 def read_json(path):
     return json.loads(Path(path).read_text(encoding='utf-8'))
+
+
+def read_report_config(path):
+    config = read_json(path)
+    endpoint = os.environ.get('RRA_PLANNER_URL', '').strip()
+    if endpoint:
+        config['planner_url'] = endpoint.rstrip('/')
+    return config
 
 
 def write_json(path, data):

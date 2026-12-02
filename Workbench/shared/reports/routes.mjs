@@ -3,7 +3,7 @@ import {reader} from './reader.mjs';
 import {reportPages} from '../../modules/registry.mjs';
 const groups = {...Object.fromEntries(Object.entries(reportPages).map(([id,page])=>[id,page.title])), assembly:'综合报告'};
 const chapters = {...Object.fromEntries(Object.entries(reportPages).map(([id,page])=>[id,page.chapters])), assembly:'三个智能体合册'};
-const stages = {queued:'排队中',running:'生成中',loading:'读取地图',extracting_facts:'核查地物与区划',generating_figures:'绘制路径图',writing:'撰写路径描述',rendering:'排版',running_agents:'生成章节',quality_review:'审阅成稿',reviewing_reports:'审阅成稿',completed:'生成完成',review_required:'待复核',failed:'生成失败',interrupted:'服务中断',cancelled:'已取消',cancelling:'取消中'};
+const stages = {queued:'排队中',planning_routes:'规划器正在求解候选线路',running:'生成中',loading:'读取地图',extracting_facts:'核查地物与区划',generating_figures:'绘制路径图',writing:'撰写路径描述',rendering:'排版',running_agents:'生成章节',quality_review:'审阅成稿',reviewing_reports:'审阅成稿',completed:'生成完成',review_required:'待复核',failed:'生成失败',interrupted:'服务中断',cancelled:'已取消',cancelling:'取消中'};
 const shared = !!document.body.dataset.workspaceAccount;
 let project = workspaceProject();
 let generation = 0;
@@ -164,7 +164,7 @@ function draw(){
     reader:hasReader?'<div id="rd-reading"></div>':'', filesAttributes:hasReader?'':'open',
     cards:visible.map(card).join(''), preview, evidence, map,
     actions:'<div class="rd-actions"><a href="/api/reports/'+selected+'/log" target="_blank" rel="noopener">查看任务日志</a>'+(canCancel?'<button id="rd-cancel">取消生成</button>':'')+
-      (canRegenerate?'<button id="rd-regenerate">使用原线路重新生成</button>':'')+(shared&&project.id?'<button data-attach-case>归入已有案例</button>':'')+'<button data-list>刷新案例</button><button id="rd-demo">返回项目总览</button></div>'
+      (canRegenerate?'<button id="rd-regenerate">'+(job.retry_requires_planner?'重新规划并生成报告':'使用原线路重新生成')+'</button>':'')+(shared&&project.id?'<button data-attach-case>归入已有案例</button>':'')+'<button data-list>刷新案例</button><button id="rd-demo">返回项目总览</button></div>'
   };
   const html=page ? page.render(slots,job) :
     '<section class="rd-report"><header><div><p>'+slots.projectTitle+'</p><h1>'+escape(groups[key]||'报告总览')+'</h1></div>'+slots.history+'</header>'+
@@ -204,7 +204,8 @@ function draw(){
   const retry=main.querySelector('#rd-retry');if(retry)retry.onclick=refresh;
   const regenerate=main.querySelector('#rd-regenerate');
   if(regenerate)regenerate.onclick=async()=>{
-    if(!window.confirm('将使用原案例线路和地图，以当前服务的模型配置创建新任务，重新生成报告并消耗 Token。继续？'))return;
+    const message=job.retry_requires_planner?'将按本案例的起终点和走廊参数重新调用规划器，取得方案后生成报告。继续？':'将使用原案例线路和地图，以当前服务的模型配置创建新任务，重新生成报告并消耗 Token。继续？';
+    if(!window.confirm(message))return;
     const sourceId=selected,sourceProject=project;
     regenerate.disabled=true;
     try{

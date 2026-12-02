@@ -41,6 +41,7 @@ def content(doc):
 
 
 def register_documents(app, manager, groups):
+    from .workbench_cases import is_report_case
     from .report_files import document_paths
 
     @app.route('/api/kml-jobs/<jid>/document/<kind>/<action>',methods=['GET','POST'])
@@ -50,7 +51,7 @@ def register_documents(app, manager, groups):
         folder = manager.folder(jid)
         job = read_json(folder/'job.json')
         paths = document_paths(job)
-        if kind not in paths or job.get('source')!='kml':
+        if kind not in paths or not is_report_case(job):
             abort(404)
         path = folder/'output'/paths[kind]
         if not path.is_file():

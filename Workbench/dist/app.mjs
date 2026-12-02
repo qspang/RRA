@@ -278,6 +278,16 @@ function engineeringImportModal({newProject=false}={}){
 }
 
 function lettersOnlyOverview(){return pageHead('项目总览','已导入工程信息与协议清单。',`<button data-action="import">导入工程数据</button><button class="primary" data-action="nav" data-page="letters">进入协议征询函</button>`)+projectBar()+`<section class="panel"><div class="panel-head"><b>工程与协议清单</b></div><div class="bodypad"><p>当前接入 ${context.agreements.length} 项协议。可进入征询函页面编辑表格、确认清单并起草函件。</p><p class="muted">其他智能体所需的路径指标与空间资料尚未接入。</p></div></section>`+taskHistory()}
+function coordinatesLink(){
+ const {id,version}=context.project;
+ const query=new URLSearchParams();
+ if(id){
+  query.set('projectId',id);query.set('projectVersion',version);
+  const generation=databaseSync?.generation(projectKey(context));
+  if(generation)query.set('projectGeneration',generation);
+ }
+ return '/coordinates'+(id?'?'+esc(query.toString()):'');
+}
 function unifiedOverview(){
  const cards=Object.keys(navigation).map(type=>`<button type="button" class="panel workspace-agent" data-action="nav" data-page="${type}">
   <span class="workspace-agent-icon">${icon(AGENTS[type].icon)}</span><span class="workspace-agent-label"><strong>${esc(pageNames[type])}</strong><small>${esc(AGENTS[type].description)}</small></span>${icon('chevron')}
@@ -285,7 +295,7 @@ function unifiedOverview(){
  return pageHead('项目总览','在同一工程下管理路径报告和协议征询函。',
   `<button class="primary" data-action="import">${icon('upload')}导入工程数据</button>`)+projectBar()+
   `<nav class="workspace-agents" aria-label="四个设计智能体">${cards}</nav>`+
-  (context.project.id?'<section class="panel workspace-cases"><div class="panel-head"><h2 class="panel-title">本工程的线路案例</h2><div class="actions"><button type="button" class="small" data-list>刷新案例</button><button type="button" class="small" data-case-import>导入多方案</button></div></div><div data-project-cases aria-live="polite"></div></section>':'')+
+  (context.project.id?'<section class="panel workspace-cases"><div class="panel-head"><h2 class="panel-title">本工程的线路案例</h2><div class="actions"><button type="button" class="small" data-list>刷新案例</button><a class="small" href="'+coordinatesLink()+'">按起终点规划</a><button type="button" class="small" data-case-import>导入多方案</button></div></div><div data-project-cases aria-live="polite"></div></section>':'')+
   (context.project.id?taskHistory():'');
 }
 function pageContent(){
@@ -311,6 +321,7 @@ function rules(){return legacyRules().replace('<div class="grid datagrid">',know
 function legacyRules(){return pageHead('工程数据与规则管理','统一维护工程对象、规则与协议模板，支持持续接入新规范。',`<button data-action="download-context">${icon('download')}下载数据模板</button><button class="primary" data-action="import">${icon('upload')}导入工程数据</button>`)+projectBar()+`<div class="grid datagrid"><section class="panel"><div class="panel-head"><div class="panel-title">数据治理与输入对象</div><span class="tag gray">${esc(context.project.version)}</span></div><div class="table-wrap"><table><thead><tr><th>数据对象</th><th>已接入</th><th>状态</th></tr></thead><tbody><tr><td><strong>路径与地物参数</strong></td><td>${context.routes.length} 条路径</td><td><span class="tag">结构化快照</span></td></tr><tr><td><strong>空间约束与审查事项</strong></td><td>${context.issues.length} 项</td><td><span class="tag amber">待复核</span></td></tr><tr><td><strong>协议清单与单位</strong></td><td>${context.agreements.length} 家单位</td><td><span class="tag">可生成草稿</span></td></tr><tr><td><strong>GIS / 图纸资料</strong></td><td>工程地图与补充图层</td><td><span class="tag gray">按报告任务核验</span></td></tr></tbody></table></div><div class="bodypad"><div class="callout">路径报告读取配置的 GIS 地物、行政区、地形和风冰区数据。协议征询函使用工程资料与协议清单，收函单位可结合已维护的单位目录和空间关系确认。</div><div class="heading-line">输入来源与版本</div><dl class="kv"><dt>工程编号</dt><dd>${esc(context.project.id)}</dd><dt>数据日期</dt><dd>${esc(context.project.dataDate)}</dd><dt>当前模式</dt><dd>${context.project.isDemo?'业务演示数据':'用户导入的工程数据'}</dd><dt>存储范围</dt><dd>${config.mode==='demo'?'此浏览器本机':'已配置的接口服务；浏览器保留工作副本'}</dd></dl></div></section><section class="panel"><div class="panel-head"><div class="panel-title">规则与模板包</div><button class="textbtn" data-action="add-rule">${icon('book')}新增规则</button></div>${context.rules.map(r=>`<div class="rule-item"><div class="statusline"><strong>${esc(r.name)}</strong><span class="tag gray">${esc(r.version)}</span></div><p>${esc(r.text)}</p><small>${esc(r.id)} · ${esc(r.source)}</small></div>`).join('')}<div class="bodypad"><div class="limittext">新增条款作为待接入的规则元数据保存。自动执行规则需要后端提供相应计算处理器；不会将自由文本直接当作可执行规则。</div></div></section></div>`}
 function apiPage(){
  const endpoints=[
+  ['/api/planner/status','路径规划器','计算服务连接、鉴权与预处理地图状态'],
   ['/api/health','报告服务','运行状态与模型并发配置'],
   ['/api/kml-jobs/recent','路径任务','最近导入的报告任务'],
   ['/api/v1/auth/session','当前账号','已登录账号及权限'],
@@ -318,7 +329,7 @@ function apiPage(){
   ['/api/v1/usage','模型用量','当前账号有权查看的 Token 统计'],
  ];
  const rows=endpoints.map(([path,title,description])=>`<tr><th>${title}</th><td>${description}</td><td><a href="${path}" target="_blank" rel="noopener">${path}</a></td></tr>`).join('');
- return pageHead('服务与接口','使用当前登录会话读取本机服务。','<a class="small" href="/coordinates">打开坐标规划表单</a>')+
+ return pageHead('服务与接口','使用当前登录会话读取本机服务。','<a class="small" href="'+coordinatesLink()+'">打开坐标规划表单</a>')+
   `<section class="panel table-panel"><div class="table-wrap"><table><thead><tr><th>服务</th><th>内容</th><th>查看响应</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
 }
 function render(){

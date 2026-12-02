@@ -42,7 +42,9 @@ def register_gateway(app):
         if not g.account:
             if request.endpoint=='coordinates':
                 from flask import redirect
-                return redirect('/workbench/?open=coordinates#overview')
+                from urllib.parse import urlencode
+                fields = {k:request.args[k] for k in ('projectId','projectVersion','projectGeneration','job') if k in request.args}
+                return redirect('/workbench/?'+urlencode(dict(open='coordinates',**fields))+'#overview')
             return jsonify(error='请先登录工作台'), 401
 
 

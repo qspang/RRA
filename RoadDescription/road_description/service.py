@@ -12,9 +12,12 @@ import subprocess
 import sys
 import threading
 import uuid
+from datetime import datetime
 from flask import Flask,request,jsonify,send_file,abort
 from werkzeug.exceptions import HTTPException
-from .io import read_json,write_json, config_root
+from .io import read_json,read_report_config,write_json, config_root, file_hash
+from .planner import planner_status
+from .workbench_cases import is_report_case, project_binding
 
 
 def absolute_config(config,root):
@@ -46,9 +49,35 @@ def absolute_config(config,root):
     return config
 
 
+def completed_planner_archive(folder):
+    """Recover the exact two routes of a terminal attempt, if solving finished."""
+    output = folder/'output'
+    manifest = output/'route_generation.json'
+    if not manifest.is_file():
+        return None
+    result = read_json(manifest)
+    if result.get('status') != 'completed':
+        return None
+    resolved = folder/'config.resolved.json'
+    config = read_json(resolved if resolved.is_file() else folder/'config.json')
+    schemes = config.get('schemes', [])
+    selected = result.get('selected', [])
+    if ([s.get('id') for s in schemes] != ['upper','lower'] or
+            [s.get('id') for s in selected] != ['upper','lower']):
+        raise ValueError('归档中的南北方案不完整，请核对原任务或新建坐标案例。')
+    for name in ('map.json','map.raw.json.gz','upper/request.json','lower/request.json'):
+        if not (output/name).is_file():
+            raise ValueError('规划归档缺少 '+name+'，请补齐原任务资料或新建坐标案例。')
+    for item in selected:
+        response = output/item['id']/'response.json'
+        if not response.is_file() or file_hash(response) != item.get('response_sha256'):
+            raise ValueError('规划响应缺失或校验值已变化，请核对原任务或新建坐标案例。')
+    return schemes
+
+
 class JobManager:
     def __init__(self,config_path,root):
-        self.config_path=Path(config_path).resolve();self.base=absolute_config(read_json(self.config_path),config_root(self.config_path))
+        self.config_path=Path(config_path).resolve();self.base=absolute_config(read_report_config(self.config_path),config_root(self.config_path))
         self.root=Path(root).resolve();self.root.mkdir(parents=True,exist_ok=True)
         self.pool=ThreadPoolExecutor(max_workers=1);self.lock=threading.RLock();self.processes={}
         for path in self.root.glob('*/job.json'):
@@ -72,10 +101,11 @@ class JobManager:
                 artifacts.append({'name':str(path.relative_to(folder/'output')),'bytes':path.stat().st_size})
         state['artifacts']=artifacts;return state
 
-    def submit(self,payload):
-        if not isinstance(payload,dict) or set(payload)-{'start','end','replan'}:raise ValueError('仅接受start/end/replan')
+    def submit(self,payload, *, retry_of=None, case_id=None, base=None):
+        if not isinstance(payload,dict) or set(payload)-{'start','end','replan','projectId','projectVersion','projectGeneration','caseName'}:
+            raise ValueError('坐标任务参数无效')
         with self.lock:
-            config=copy.deepcopy(self.base)
+            config=copy.deepcopy(self.base if base is None else base)
             credentials=copy.deepcopy(self.model_settings.saved) if hasattr(self, 'model_settings') else None
         import math
         for kind in ('start','end'):
@@ -85,26 +115,60 @@ class JobManager:
             config[kind]=point
         if config['start']==config['end']:raise ValueError('起终点不能相同')
         if 'replan' in payload and not isinstance(payload['replan'],bool):raise ValueError('replan须为布尔值')
-        replan=payload.get('replan',False) or any(config[k]!=self.base[k] for k in ('start','end'))
-        jid=uuid.uuid4().hex;folder=self.folder(jid);out=folder/'output';out.mkdir(parents=True)
-        config['output_dir']=str(out);config.setdefault('agents',{})['output_dir']=str(out/'agents')
-        if '_resolved_supplement' in config:
-            write_json(folder/'supplement.json',config.pop('_resolved_supplement'))
-            config['agents']['supplemental_file']=str(folder/'supplement.json')
+        replan=payload.get('replan',False) or any(config[k]!=self.base.get(k) for k in ('start','end'))
+        binding = project_binding(payload)
+        title = payload.get('caseName', '')
+        if not isinstance(title,str) or len(title)>100:
+            raise ValueError('案例名称最多100个字符')
+        if not replan and (binding['project_id'] or title):
+            raise ValueError('工程坐标案例须启用重新规划')
+        prior = self.folder(retry_of) if retry_of else None
+        archived = completed_planner_archive(prior) if prior else None
+        if replan and archived is None:
+            availability = planner_status(config.get('planner_url'))
+            if availability['state'] != 'ready':
+                abort(503, description=availability['message']+' 可继续导入已有 KML/JSON 方案。')
         if replan:
-            config['schemes']=[];config.setdefault('route_generation',{}).update(enabled=True,resolved=False)
-        else:
-            seed=Path(self.base['output_dir'])
-            for name in ('map.json','map.raw.json.gz','health.json','route_generation.json'):
-                if (seed/name).exists():shutil.copy2(seed/name,out/name)
-            for scheme in config['schemes']:
-                (out/scheme['id']).mkdir()
-                for name in ('request.json','response.json'):shutil.copy2(seed/scheme['id']/name,out/scheme['id']/name)
-        if hasattr(self, 'model_settings'):
-            self.model_settings.snapshot(config, folder, credentials)
-        write_json(folder/'config.json',config)
-        write_json(folder/'job.json',{'id':jid,'status':'queued','replan':replan,'account':account_snapshot()})
-        self.pool.submit(self.run,jid)
+            # A newly solved corridor has no verified association with the seed case's surveys.
+            config.update(route_source='planner',project_title=title.strip() or '坐标规划线路案例',
+                          start_name='线路起点',end_name='线路终点',photos=[],materials=[])
+            agents = config.setdefault('agents',{})
+            agents.update(enabled=['route_description','route_comparison','route_compliance'],supplemental_file=None)
+            agents.setdefault('assembly',{}).update(enabled=True,scheme_id=None,include_candidate_books=False)
+            agents['assembly'].pop('section_notes',None)
+            config.pop('_resolved_supplement',None)
+        jid=uuid.uuid4().hex;folder=self.folder(jid);out=folder/'output';out.mkdir(parents=True)
+        try:
+            config['output_dir']=str(out);config.setdefault('agents',{})['output_dir']=str(out/'agents')
+            if '_resolved_supplement' in config:
+                write_json(folder/'supplement.json',config.pop('_resolved_supplement'))
+                config['agents']['supplemental_file']=str(folder/'supplement.json')
+            if replan and archived is None:
+                config['schemes']=[];config.setdefault('route_generation',{}).update(enabled=True,resolved=False)
+            else:
+                seed = prior/'output' if archived is not None else Path(self.base['output_dir'])
+                if archived is not None:
+                    config['schemes'] = archived
+                    config['route_generation'] = dict(config.get('route_generation',{}),enabled=False,resolved=True)
+                for name in ('map.json','map.raw.json.gz','health.json','route_generation.json'):
+                    if (seed/name).exists():shutil.copy2(seed/name,out/name)
+                for scheme in config['schemes']:
+                    (out/scheme['id']).mkdir()
+                    for name in ('request.json','response.json'):shutil.copy2(seed/scheme['id']/name,out/scheme['id']/name)
+            if hasattr(self, 'model_settings'):
+                self.model_settings.snapshot(config, folder, credentials)
+            write_json(folder/'config.json',config)
+            state = dict(id=jid,status='queued',replan=replan and archived is None,account=account_snapshot())
+            if replan:
+                if archived is not None:
+                    state['planning_reused_from'] = retry_of
+                state.update(binding,source='planner',case_id=case_id or jid,retry_of=retry_of,
+                             title=config['project_title'],routes=[],created_at=datetime.now().astimezone().isoformat())
+            write_json(folder/'job.json',state)
+            self.pool.submit(self.run,jid)
+        except Exception:
+            shutil.rmtree(folder)
+            raise
         return jid
 
     def run(self,jid):
@@ -132,9 +196,15 @@ class JobManager:
                          'completed' if code==0 and progress.get('stage')=='completed' else 'review_required' if code==2 else 'failed')
             if state['status']=='failed':
                 state['failure_reason'] = progress.get('error') or f'报告进程退出（退出码 {code}），请查看任务日志。'
+            generation = folder/'output/route_generation.json'
+            if state.get('source') == 'planner' and generation.is_file():
+                result = read_json(generation)
+                state['routes'] = [dict(id=r['id'],name=r['name'],km=r['length_m']/1000) for r in result.get('selected',[])]
+                if result.get('reason') and state['status']=='failed':
+                    state['failure_reason'] = result['reason']
             write_json(folder/'job.json',state)
 
-        if state.get('source') == 'kml' and state['status'] in ('completed', 'review_required') and self.root.name == 'workbench_jobs':
+        if is_report_case(state) and state['status'] in ('completed', 'review_required') and self.root.name == 'workbench_jobs':
             from .report_files import publish_workbench_files
             try:
                 publish_workbench_files(folder)
@@ -198,6 +268,9 @@ def create_app(config_path,job_root, *, authenticated=True):
         return jsonify(status='ok', job_workers=1, model_concurrency=15,
                        llm_concurrency=manager.base.get('llm', {}).get('max_concurrency', 15),
                        vlm_concurrency=manager.base.get('vlm', {}).get('max_concurrency', 15))
+    @app.get('/api/planner/status')
+    def planner_availability():
+        return jsonify(planner_status(manager.base.get('planner_url'))), 200, {'Cache-Control':'no-store'}
     @app.post('/api/reports')
     def submit():
         jid=manager.submit(request.get_json(silent=True));return jsonify(id=jid,status='queued'),202
@@ -208,7 +281,13 @@ def create_app(config_path,job_root, *, authenticated=True):
     @app.get('/api/reports/<jid>/log')
     def log(jid):
         path=manager.folder(jid)/'output/workflow.log'
-        return app.response_class(path.read_text(errors='replace')[-32000:] if path.exists() else '',mimetype='text/plain')
+        tail = ''
+        if path.is_file():
+            with path.open('rb') as stream:
+                size = stream.seek(0, os.SEEK_END)
+                stream.seek(max(0, size - 4*32000))
+                tail = stream.read().decode('utf-8', errors='replace')[-32000:]
+        return app.response_class(tail,mimetype='text/plain')
     @app.get('/api/reports/<jid>/files/<path:name>')
     def download(jid,name):
         root=manager.folder(jid)/'output';path=(root/name).resolve()

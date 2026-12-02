@@ -22,21 +22,14 @@ from .report_files import GROUPS, job_groups
 from .reviewed_book import task_reviewed_book
 
 
-from .workbench_cases import case_record
+from .workbench_cases import case_record, is_report_case, project_binding
 from .workspace_session import account_snapshot, case_project_generation, effective_case_owner, report_project_scopes
 
 
 def submit_pair(manager, *, base=None, uploads=None, project=None, retry_of=None, case_id=None):
     project = request.form if project is None else project
     uploads = request.files if uploads is None else uploads
-    project_id = project.get('projectId','').strip()
-    project_version = project.get('projectVersion','').strip()
-    if bool(project_id)!=bool(project_version) or max(len(project_id),len(project_version))>200:
-        raise ValueError('工程编号与版本须同时提供，长度上限为 200 个字符')
-    project_generation = case_project_generation((project_id,project_version))
-    expected_generation = project.get('projectGeneration')
-    if expected_generation and expected_generation != project_generation:
-        abort(409, description='工程已重建，请重新选择工程后导入。')
+    binding = project_binding(project)
     named = hasattr(uploads, 'getlist') and uploads.getlist('routes')
     if named:
         if not 2 <= len(named) <= 6:
@@ -123,7 +116,7 @@ def submit_pair(manager, *, base=None, uploads=None, project=None, retry_of=None
         if hasattr(manager, 'model_settings'):
             manager.model_settings.snapshot(config, folder, credentials)
         write_json(folder/'config.json',config)
-        write_json(folder/'job.json',dict(id=jid,status='queued',account=account_snapshot(),project_id=project_id,project_version=project_version,project_generation=project_generation,source='kml',case_id=case_id or jid,retry_of=retry_of,created_at=datetime.now().astimezone().isoformat(timespec='microseconds'), title=config['project_title'],
+        write_json(folder/'job.json',dict(id=jid,status='queued',account=account_snapshot(),**binding,source='kml',case_id=case_id or jid,retry_of=retry_of,created_at=datetime.now().astimezone().isoformat(timespec='microseconds'), title=config['project_title'],
             routes=[dict(id=r['id'],name=r['name'],km=LineString(r['path']).length/1000) for r in routes]))
         manager.pool.submit(manager.run,jid)
     except Exception:
@@ -137,8 +130,8 @@ def retry_pair(manager, jid):
     with manager.lock, ExitStack() as stack:
         folder = manager.folder(jid)
         job = read_json(folder/'job.json')
-        if job.get('source') != 'kml':
-            raise ValueError('此入口仅支持重新生成已导入的线路方案。')
+        if not is_report_case(job):
+            raise ValueError('此任务没有可重新生成的线路案例。')
         if job['status'] not in {'failed', 'interrupted', 'cancelled', 'review_required'}:
             return jsonify(error='当前任务正在运行或已完成，无需重新生成。'), 409
         scopes = report_project_scopes()
@@ -157,6 +150,14 @@ def retry_pair(manager, jid):
         for name, options in manager.base.get('agents', {}).items():
             if isinstance(options, dict) and 'llm' in options:
                 config.setdefault('agents', {}).setdefault(name, {})['llm'] = copy.deepcopy(options['llm'])
+        if job.get('source') == 'planner':
+            config['planner_url'] = manager.base.get('planner_url')
+            next_id = manager.submit(dict(start=config['start'],end=config['end'],replan=True,
+                                          caseName=job['title'],projectId=owner[0],projectVersion=owner[1]),
+                                     retry_of=jid, case_id=case_id, base=config)
+            job['retry_id'] = next_id
+            write_json(folder/'job.json', job)
+            return jsonify(id=next_id, status='queued'), 202
         named = any('name' in spec for spec in config['schemes'])
         from werkzeug.datastructures import MultiDict
         fields = MultiDict()
@@ -274,7 +275,7 @@ def register(app, manager):
         jobs = []
         for path in manager.root.glob('*/job.json'):
             job = read_json(path)
-            if job.get('source') != 'kml':
+            if not is_report_case(job):
                 continue
             case_id,binding = case_record(manager,job)
             if 'projectId' in request.args and effective_case_owner(binding,report_project_scopes()) != (
@@ -297,7 +298,7 @@ def register(app, manager):
     @app.get('/api/kml-jobs/<jid>/project')
     def case_owner(jid):
         job=read_json(manager.folder(jid)/'job.json')
-        if job.get('source')!='kml':
+        if not is_report_case(job):
             abort(404)
         owner=effective_case_owner(case_record(manager,job)[1],report_project_scopes())
         return jsonify(project_id=owner[0], project_version=owner[1])
@@ -311,7 +312,7 @@ def register(app, manager):
         with manager.lock:
             path = manager.folder(jid)/'job.json'
             job = read_json(path)
-            if job.get('source') != 'kml':
+            if not is_report_case(job):
                 abort(404)
             generation = case_project_generation(owner)
             if body.get('projectGeneration') and body['projectGeneration']!=generation:
@@ -328,7 +329,7 @@ def register(app, manager):
         from .letter_candidates import draft_matters
         folder = manager.folder(jid)
         job = read_json(folder/'job.json')
-        if job.get('source') != 'kml':
+        if not is_report_case(job):
             abort(404)
         owner = effective_case_owner(case_record(manager,job)[1],report_project_scopes())
         if (app.config['WORKSPACE_AUTH'] and not owner[0]) or owner != (
@@ -344,7 +345,7 @@ def register(app, manager):
     @app.get('/api/kml-jobs/<jid>/map')
     def overview(jid):
         folder = manager.folder(jid)
-        if read_json(folder/'job.json').get('source') != 'kml':
+        if not is_report_case(read_json(folder/'job.json')):
             abort(404)
         return send_from_directory(folder/'output/figures','overview.jpg')
 
@@ -360,12 +361,15 @@ def register(app, manager):
     def state(jid):
         folder=manager.folder(jid)
         job=read_json(folder/'job.json')
-        if job.get('source')!='kml':
+        if not is_report_case(job):
             abort(404)
         job['case_id'],binding=case_record(manager,job)
         job['project_generation']=binding.get('project_generation')
         job['project_id'],job['project_version']=effective_case_owner(binding,report_project_scopes())
         out=folder/'output'
+        if job.get('source') == 'planner' and job['status'] in {'failed','interrupted','cancelled','review_required'}:
+            generation = out/'route_generation.json'
+            job['retry_requires_planner'] = not generation.is_file() or read_json(generation).get('status') != 'completed'
         progress=out/'report_job.json'
         active=out/'agents/agent_run.json'
         groups={}
@@ -394,7 +398,7 @@ def register(app, manager):
         if review_path.is_file():
             review = result_preview(review_path,review_path.stat().st_mtime_ns,'quality')
         book=task_reviewed_book(folder,out/(GROUPS['description'][1][0]+'.docx'),out/(job_groups(job)['assembly'][1][0]+'.docx'))
-        error = data.get('error') or job.get('failure_reason')
+        error = job.get('failure_reason') or data.get('error')
         if not error and job['status']=='failed':
             error = '任务生成失败，请查看任务日志。'
         manifest=out/'figure_manifest.json'

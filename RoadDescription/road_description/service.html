@@ -13,19 +13,127 @@ input,button{font:inherit}.fields input{width:100%;padding:11px 12px;border:1px 
 .log{margin-top:20px}.log h2{margin-bottom:12px}pre{background:#21382e;color:#e0ece4;padding:14px 17px;border-radius:7px;max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.6 ui-monospace,monospace;margin:0}pre:empty:before{content:"等待任务启动";color:#bdd1c4}
 @media(max-width:760px){.grid,.fields{grid-template-columns:1fr}.bar,main{width:calc(100% - 28px)}.bar{gap:8px}.bar a{font-size:15px}.panel{padding:18px}main{padding:24px 0}}
 .workspace-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}.workspace-links a{color:#244f3b;background:#fff;border:1px solid #c1d2c5;border-radius:6px;padding:6px 12px;text-decoration:none;font-size:16px}.workspace-links a:hover{background:#edf5ed}
-</style></head><body>
+.workspace-links{margin:10px 0 18px}#scope{margin-bottom:12px;color:#51695d}#case-field:not([hidden]){display:block;margin-bottom:14px}#case-name{border:1px solid #a8bcaf;border-radius:6px;padding:6px 9px}#review:not([hidden]){display:block;margin-bottom:12px;color:#17553c}</style></head><body>
 <header class="top"><div class="bar"><strong>输电设计工作台</strong><a href="/workbench/#description">进入报告工作区 ↗</a></div></header>
 <main><div class="intro"><h1>路径报告生成</h1><p>输入本地地图坐标，生成路径描述、方案比选和合规分析。</p></div>
 <div class="grid"><section class="panel"><h2>规划参数</h2><form id="form">
+<p id="connection" role="status">正在检查路径规划服务…</p>
+<div class="workspace-links"><button type="button" id="probe">重新检测连接</button><a href="/workbench/#overview">返回工程总览导入 KML / JSON</a></div>
+<p id="scope"></p><label id="case-field" hidden>案例名称 <input id="case-name" maxlength="100" placeholder="选填"></label>
 <div class="fields"><label>起点 X、Y<input id="start" placeholder="留空使用配置起点"></label><label>终点 X、Y<input id="end" placeholder="留空使用配置终点"></label></div>
-<label class="check"><input type="checkbox" id="replan">重新规划两条路线</label><div class="actions"><button type="submit">生成报告</button><button type="button" id="cancel" disabled>取消当前任务</button></div></form><p id="status" role="status">尚未提交任务</p></section>
-<section class="panel"><h2>成果下载</h2><div id="files" class="files">成果将在生成后列出。</div><nav class="workspace-links" aria-label="浏览报告工作区"><a href="/workbench/#description">路径描述 ↗</a><a href="/workbench/#comparison">方案比选 ↗</a><a href="/workbench/#compliance">合规分析 ↗</a></nav></section></div>
+<label class="check"><input type="checkbox" id="replan" checked>重新规划两条路线</label><div class="actions"><button type="submit" id="submit" disabled>生成报告</button><button type="button" id="cancel" disabled>取消当前任务</button></div></form><p id="status" role="status">尚未提交任务</p></section>
+<section class="panel"><a id="review" hidden>在工程中查看本次案例 →</a><h2>成果下载</h2><div id="files" class="files">成果将在生成后列出。</div><nav class="workspace-links" aria-label="浏览报告工作区"><a href="/workbench/#description">路径描述 ↗</a><a href="/workbench/#comparison">方案比选 ↗</a><a href="/workbench/#compliance">合规分析 ↗</a></nav></section></div>
 <section class="panel log"><h2>运行日志</h2><pre id="log"></pre></section></main>
-<script>let job=null,timer=null;const byId=id=>document.getElementById(id);
-async function call(url,options){const r=await fetch(url,options);const d=await r.json();if(!r.ok)throw Error(d.error||r.status);return d}
-async function poll(){try{const s=await call('/api/reports/'+job);byId('status').textContent=s.status+' · '+(s.progress?.stage||'等待运行');
-byId('files').replaceChildren(...s.artifacts.map(a=>{const p=document.createElement('p'),link=document.createElement('a');link.textContent=a.name;link.href='/api/reports/'+job+'/files/'+a.name.split('/').map(encodeURIComponent).join('/');p.append(link);return p}));
-if(!s.artifacts.length)byId('files').textContent='成果将在生成后列出。';byId('cancel').disabled=!['queued','running'].includes(s.status);
-byId('log').textContent=await(await fetch('/api/reports/'+job+'/log')).text();if(['completed','failed','cancelled','review_required','interrupted'].includes(s.status))clearInterval(timer)}catch(e){byId('status').textContent=e.message}}
-byId('form').onsubmit=async e=>{e.preventDefault();try{const data={replan:byId('replan').checked};for(const k of ['start','end']){if(byId(k).value.trim()){const p=byId(k).value.split(/[,，\s]+/).map(Number);if(p.length!==2||p.some(x=>!Number.isFinite(x)))throw Error('坐标须为两个数字');data[k]=p}}const s=await call('/api/reports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});job=s.id;clearInterval(timer);timer=setInterval(poll,2000);await poll()}catch(e){byId('status').textContent=e.message}};
-byId('cancel').onclick=async()=>{if(job){await call('/api/reports/'+job+'/cancel',{method:'POST'});await poll()}};</script></body></html>
+<script>let job=null,timer=null,pollVersion=0;const byId=id=>document.getElementById(id);
+async function call(url,options){const r=await fetch(url,options);const d=await r.json();if(!r.ok)throw Object.assign(Error(d.error||r.status),{status:r.status});return d}
+const params=new URLSearchParams(location.search);
+const project={};
+for(const key of ['projectId','projectVersion','projectGeneration'])if(params.get(key))project[key]=params.get(key);
+const scoped=Boolean(project.projectId);
+byId('scope').textContent=scoped?'案例归入工程 '+project.projectId+' · '+project.projectVersion:'从工程总览进入，可将新规划案例直接归入选定工程。';
+byId('case-field').hidden=!scoped;
+byId('replan').disabled=scoped;
+let ready=false,submitting=false;
+function updateSubmit(){
+ const needsPlanner=byId('replan').checked||['start','end'].some(k=>byId(k).value.trim());
+ byId('submit').disabled=submitting||(needsPlanner&&!ready);
+}
+async function probe(){
+ byId('probe').disabled=true;
+ try{const result=await call('/api/planner/status');ready=result.state==='ready';byId('connection').textContent=result.message;}
+ catch(error){ready=false;byId('connection').textContent=error.message;}
+ finally{byId('probe').disabled=false;updateSubmit();}
+}
+byId('probe').onclick=probe;
+byId('form').oninput=updateSubmit;
+probe();
+const states={queued:'排队中',running:'运行中',completed:'已完成',review_required:'待复核',failed:'失败',cancelled:'已取消',cancelling:'正在取消',interrupted:'已中断'};
+const active=new Set(['queued','running','cancelling']);
+function follow(id){
+ job=id;
+ clearTimeout(timer);
+ if(scoped){
+  for(const link of document.querySelectorAll('.files + nav a, header a, #review')){
+   const url=new URL(link.getAttribute('href')||'/workbench/#description',location.origin);
+   url.searchParams.set('job',id);
+   link.href=url.href;
+  }
+  byId('review').hidden=false;
+ }
+ poll();
+}
+async function poll(){
+ const version=++pollVersion,id=job,base='/api/reports/'+id;
+ clearTimeout(timer);
+ let again=true;
+ try{
+  const result=await call(base);
+  if(version!==pollVersion)return;
+  again=active.has(result.status);
+  const stage=result.progress?.stage;
+  const detail=result.failure_reason||result.progress?.error||(stage==='planning_routes'?'规划器正在求解候选线路':stage);
+  byId('status').textContent=[states[result.status]||result.status,detail].filter(Boolean).join(' · ');
+  byId('cancel').disabled=!['queued','running'].includes(result.status);
+  const files=result.artifacts.map(item=>{
+   const row=document.createElement('p'),link=document.createElement('a');
+   link.textContent=item.name;
+   link.href=base+'/files/'+item.name.split('/').map(encodeURIComponent).join('/');
+   row.append(link);return row;
+  });
+  byId('files').replaceChildren(...files);
+  if(!files.length)byId('files').textContent='成果将在生成后列出。';
+  const log=await fetch(base+'/log');
+  if(!log.ok)throw Error('暂时无法读取任务日志');
+  const content=await log.text();
+  if(version===pollVersion)byId('log').textContent=content;
+ }catch(error){
+  if(version!==pollVersion)return;
+  again=![400,401,403,404].includes(error.status);
+  byId('status').textContent=error.message;
+ }finally{
+  if(again&&version===pollVersion)timer=setTimeout(poll,2000);
+ }
+}
+byId('form').onsubmit=async event=>{
+ event.preventDefault();
+ if(submitting)return;
+ submitting=true;updateSubmit();
+ try{
+  const data={...project,replan:byId('replan').checked};
+  if(scoped)data.caseName=byId('case-name').value;
+  for(const name of ['start','end']){
+   const value=byId(name).value.trim();
+   if(!value)continue;
+   const pair=value.split(/\s*[,，]\s*|\s+/);
+   if(pair.length!==2||pair.some(v=>!v||!Number.isFinite(Number(v))))throw Error('坐标须为两个数字');
+   data[name]=pair.map(Number);
+  }
+  const result=await call('/api/reports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+  const url=new URL(location.href);
+  url.searchParams.set('job',result.id);history.replaceState(null,'',url);
+  follow(result.id);
+ }catch(error){byId('status').textContent=error.message;if(error.status===503)await probe();}
+ finally{submitting=false;updateSubmit();}
+};
+byId('cancel').onclick=async()=>{
+ if(!job)return;
+ const id=job;
+ byId('cancel').disabled=true;
+ try{await call('/api/reports/'+id+'/cancel',{method:'POST'});}
+ catch(error){if(job===id)byId('status').textContent=error.message;return;}
+ if(job===id)poll();
+};
+async function restore(){
+ const id=params.get('job');
+ if(!/^[a-f0-9]{32}$/.test(id||''))return;
+ try{
+  if(scoped){
+   const owner=await call('/api/kml-jobs/'+id+'/project');
+   if(owner.project_id!==project.projectId||owner.project_version!==project.projectVersion)
+    throw Error('此案例已不属于所选工程，请返回工程总览核对。');
+  }
+  if(!job)follow(id);
+ }catch(error){if(!job)byId('status').textContent=error.message;}
+}
+restore();
+</script></body></html>

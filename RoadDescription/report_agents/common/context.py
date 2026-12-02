@@ -3,7 +3,7 @@ from pathlib import Path
 import math
 
 from road_description.facts import Catalog, canonical_path, extract_facts, label_schemes
-from road_description.io import read_json, file_hash, digest, config_root
+from road_description.io import read_json, read_report_config, file_hash, digest, config_root
 from road_description.planner import report_scheme
 from road_description.model_runtime import prepare_model_config
 
@@ -48,7 +48,7 @@ class AgentContext:
 def load_context(config_path, *, catalog=None, measured_routes=None):
     path = Path(config_path).resolve()
     root = config_root(path)
-    config = read_json(path)
+    config = read_report_config(path)
     prepare_model_config(config,root)
     if config.get('soffice') and '/' in config['soffice']:
         config['soffice'] = str((root/config['soffice']).resolve())

@@ -36,6 +36,7 @@ def seed_reports(jobs, project):
 
 
 def test_project_tabs_chapter_links_and_private_draft(tmp_path, monkeypatch):
+    monkeypatch.delenv('RRA_PLANNER_URL', raising=False)
     with workbench_browser(tmp_path, monkeypatch) as (pw, browser, base, password):
         page = browser.new_context().new_page()
         errors = []
@@ -58,6 +59,30 @@ def test_project_tabs_chapter_links_and_private_draft(tmp_path, monkeypatch):
         page.goto(base+'/workbench/#letters')
         login('test-admin')
         alpha = new_project(page, '工程甲')
+        page.goto(base+'/workbench/#overview')
+        page.get_by_role('link',name='按起终点规划').click()
+        pw.expect(page.locator('#scope')).to_contain_text(alpha['id'])
+        pw.expect(page.locator('#submit')).to_be_disabled()
+        page.get_by_role('button',name='重新检测连接').click()
+        pw.expect(page.locator('#connection')).to_contain_text('未配置')
+        monkeypatch.setattr('road_description.service.planner_status',lambda _:dict(state='ready',message='规划器已连接'))
+        monkeypatch.setattr('road_description.service.JobManager.run',lambda self,jid: None)
+        page.get_by_role('button',name='重新检测连接').click()
+        page.locator('#start').fill('100， 200')
+        page.locator('#end').fill('2000, 300')
+        page.locator('#case-name').fill('规划入口验证')
+        page.locator('#submit').click()
+        pw.expect(page.locator('#status')).to_contain_text('排队中')
+        case_url=page.locator('#review').get_attribute('href')
+        assert '?job=' in case_url
+        page.reload()
+        pw.expect(page.locator('#status')).to_contain_text('排队中')
+        pw.expect(page.locator('.workspace-links a').filter(has_text='方案比选')).to_have_attribute(
+            'href',case_url.replace('#description','#comparison'))
+        page.locator('#cancel').click()
+        pw.expect(page.locator('#status')).to_contain_text('已取消')
+        page.get_by_role('link',name='返回工程总览导入 KML / JSON').click()
+        pw.expect(page.locator(manage)).to_contain_text('工程甲')
         ids = seed_reports(tmp_path/'jobs', alpha)
         other = page.context.new_page()
         other.on('pageerror', lambda error: errors.append(str(error)))
@@ -71,7 +96,7 @@ def test_project_tabs_chapter_links_and_private_draft(tmp_path, monkeypatch):
         pw.expect(page.locator(manage)).to_contain_text('工程甲')
         page.locator('.sidebar [data-page=overview]').click()
         cases = page.locator('[data-project-cases] tbody tr')
-        pw.expect(cases).to_have_count(2)
+        pw.expect(cases).to_have_count(3)
         cases.locator(f'a[href*="{ids[0]}"]').click()
         page.locator('.sidebar [data-page=description]').click()
         reader = page.locator('#rd-reading')
@@ -138,7 +163,7 @@ def test_project_tabs_chapter_links_and_private_draft(tmp_path, monkeypatch):
         with page.expect_response(lambda res: beta['id'] in res.url and '/recent?' in res.url):
             pending[0].continue_()
         pw.expect(reader.locator('.rd-paper')).to_contain_text('案例0')
-        pw.expect(page.locator('#rd-history option')).to_have_count(2)
+        pw.expect(page.locator('#rd-history option')).to_have_count(3)
         page.unroute(delayed)
         other.reload()
         pw.expect(other.locator(manage)).to_contain_text('工程乙')

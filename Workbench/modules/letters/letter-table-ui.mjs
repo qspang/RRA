@@ -1,5 +1,6 @@
 import {agreementsFromRows, parseTableText, workbookToLetters,workbookProjects, TABLE_FIELDS} from '../../../ConsultationLetters/dist/letter-table.mjs';
 import {LETTER_TEMPLATES, validateLettersInput} from '../../../ConsultationLetters/dist/letters-core.mjs';
+import {readLettersDocument} from '../../../ConsultationLetters/dist/letter-input-document.mjs';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const active = selector => !!$(selector)?.closest('dialog')?.open;
@@ -110,37 +111,233 @@ function previewImport(env, parsed, api, apply) {
     finally{if(button.isConnected)button.disabled=false;}
   };
 }
-export function editLetterTable(env, current, apply) {
-  let rows = structuredClone(current.agreements);
-  env.modal('批量编辑协议清单', '<p>直接修改单元格，也可新增或删除行；点击“保存清单”后生效。</p><div class="actions"><button id="letter-table-add" type="button">＋ 新增一行</button></div><div id="letter-table-grid" class="letter-table-scroll"></div><div id="letter-table-error" class="error-msg" role="alert"></div>', '<button class="primary" id="letter-table-save">保存清单</button><button data-action="close">取消</button>', true);
-  const options = (items, value) => items.map(([v,label])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(label)}</option>`).join('');
-  const choices = {
-    type: LETTER_TEMPLATES.map(t=>[t.id,t.name]),
-    round: [['first','首次'],['repeat','再次征询'],['revised','路径调整后重新征询']],
-    allowAlternatives: [['','否'],['是','是']]
+const samePath=(a,b)=>a.project.id===b.project.id&&a.project.version===b.project.version&&a.route.id===b.route.id;
+
+async function readManagementImport(file, format, current, api) {
+  if (format==='json') {
+    if (!file.name.toLowerCase().endsWith('.json')||!file.size||file.size>2*1024*1024) throw new Error('请选择 2 MB 以内的 JSON 文件');
+    let data;
+    try { data=JSON.parse((await file.text()).replace(/^\uFEFF/,'')); }
+    catch { throw new Error('无法读取 JSON，请检查文件格式'); }
+    const input=Array.isArray(data)||(!data?.project&&Array.isArray(data?.agreements))
+      ? {...current,agreements:Array.isArray(data)?data:data.agreements}
+      : readLettersDocument(data,{routeId:current.route.id});
+    if(!samePath(input,current))throw new Error('文件属于其他工程、版本或路径，请在对应工程中导入');
+    validateLettersInput(input,{allowEmpty:true});
+    return input.agreements;
+  }
+
+  if (!file.name.toLowerCase().endsWith('.xlsx')||!file.size||file.size>6*1024*1024) throw new Error('请选择 6 MB 以内的 .xlsx 文件');
+  const workbook=await api('/api/v1/letter-input/parse',{name:file.name,base64:bytes64(new Uint8Array(await file.arrayBuffer()))});
+  const projects=workbookProjects(workbook);
+  let projectCode;
+  if(projects.length>1){
+    const matches=projects.filter(({code})=>{
+      const rows=workbook.sheets.find(s=>s.name===code+'_工程信息').rows;
+      const values=new Map(rows.slice(1).map(([label,value])=>[String(label??'').trim(),String(value??'').trim()]));
+      return values.get('工程编号')===current.project.id&&values.get('工程版本')===current.project.version&&values.get('路径编号')===current.route.id;
+    });
+    if(matches.length!==1)throw new Error('工作簿含多个工程，请确保当前工程、版本和路径只对应一份清单');
+    projectCode=matches[0].code;
+  }
+  const parsed=workbookToLetters(workbook,current,projectCode,{allowMissingUnit:true});
+  if(parsed.newProject)throw new Error('工作簿属于其他工程、版本或路径，请在对应工程中导入');
+  return parsed.input.agreements;
+}
+
+export function manageLetterTable(env, current, api, apply) {
+  const originals=new WeakMap();
+  const makeRow=original=>{
+    const row=structuredClone(original);
+    originals.set(row,original);
+    return row;
   };
-  const cell = (a,i,key,label) => {
-    const attrs = `data-row="${i}" data-col="${key}" aria-label="第${i+1}行${label}"`;
-    if(!choices[key])return `<textarea rows="2" ${attrs}>${esc(a[key])}</textarea>`;
-    const value = key==='allowAlternatives'&&a[key]===true?'是':a[key]||'';
-    return `<select ${attrs}>${options(choices[key],value)}</select>`;
+  const rows=current.agreements.map(makeRow), selectedRows=new Set();
+  env.modal('协议清单管理', `
+    <div class="actions letter-manager-toolbar">
+      <span id="letter-manager-selection" class="muted" role="status">已选 0 项</span>
+      <div class="letter-manager-control">
+        <button id="letter-manager-add" type="button" class="letter-manager-trigger" aria-expanded="false" aria-controls="letter-manager-add-choices">新增</button>
+        <div id="letter-manager-add-choices" class="letter-manager-choices" role="group" aria-label="新增方式" hidden>
+          <button id="letter-manager-manual" type="button">手动填入</button>
+          <button id="letter-manager-json" type="button">导入 JSON</button>
+          <button id="letter-manager-excel" type="button">导入 Excel</button>
+        </div>
+      </div>
+      <div class="letter-manager-control">
+        <button id="letter-manager-batch" type="button" class="letter-manager-trigger" aria-expanded="false" aria-controls="letter-manager-batch-choices" disabled>批量操作</button>
+        <div id="letter-manager-batch-choices" class="letter-manager-choices" role="group" aria-label="批量操作选项" hidden>
+          <button id="letter-manager-export-json" type="button">导出 JSON</button>
+          <button id="letter-manager-export-excel" type="button">导出 Excel</button>
+          <button id="letter-manager-delete-selected" class="letter-manager-delete" type="button">删除所选</button>
+        </div>
+      </div>
+    </div>
+    <input id="letter-manager-json-file" type="file" accept=".json,application/json" hidden>
+    <input id="letter-manager-excel-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+    <div id="letter-table-grid" class="letter-table-scroll"></div>
+    <p id="letter-manager-status" class="muted" role="status"></p>
+    <div id="letter-table-error" class="error-msg" role="alert"></div>`,
+    '<button class="primary" id="letter-table-save">保存清单</button><button data-action="close">取消</button>', true);
+
+  const grid=$('#letter-table-grid'), dialog=grid.closest('dialog');
+  const notice=$('#letter-manager-status'), error=$('#letter-table-error'), save=$('#letter-table-save');
+  const add=$('#letter-manager-add'), batch=$('#letter-manager-batch');
+  const addChoices=$('#letter-manager-add-choices'), batchChoices=$('#letter-manager-batch-choices');
+  const selectionLabel=$('#letter-manager-selection');
+  const options=(items,value)=>items.map(([id,label])=>`<option value="${esc(id)}" ${id===value?'selected':''}>${esc(label)}</option>`).join('');
+  const choices={
+    type:LETTER_TEMPLATES.map(t=>[t.id,t.name]),
+    round:[['first','首次'],['repeat','再次征询'],['revised','路径调整后重新征询']],
+    status:['未发函','已发函待复函','已完成'].map(value=>[value,value]),
+    allowAlternatives:[['','否'],['是','是']],
   };
-  const paint = () => {
-    $('#letter-table-grid').innerHTML = `<table class="letter-input-table letter-edit-table"><thead><tr>${TABLE_FIELDS.map(([,label])=>`<th>${label}</th>`).join('')}<th>操作</th></tr></thead><tbody>${rows.map((a,i)=>`<tr>${TABLE_FIELDS.map(([key,label])=>`<td>${cell(a,i,key,label)}</td>`).join('')}<td><button type="button" data-delete-row="${i}">删除</button></td></tr>`).join('')}</tbody></table>`;
-    $('#letter-table-grid').oninput=e=>{if(e.target.dataset.col)rows[+e.target.dataset.row][e.target.dataset.col]=e.target.value;};
-    $('#letter-table-grid').onchange=e=>{if(e.target.dataset.col)rows[+e.target.dataset.row][e.target.dataset.col]=e.target.value;};
-    $('#letter-table-grid').onclick=e=>{const b=e.target.closest('[data-delete-row]');if(b){rows.splice(+b.dataset.deleteRow,1);paint();}};
+  function cell(row,i,key,label){
+    const attrs=`data-row="${i}" data-col="${key}" aria-label="第${i+1}行${label}"`;
+    if(!choices[key])return `<textarea rows="2" ${attrs}>${esc(row[key])}</textarea>`;
+    const value=key==='allowAlternatives'&&row[key]===true?'是':row[key]||'';
+    const items=choices[key].some(([v])=>v===value)||!value?choices[key]:[[value,value],...choices[key]];
+    return `<select ${attrs}>${options(items,value)}</select>`;
+  }
+  function updateSelection(){
+    const selectAll=grid.querySelector('#letter-manager-select-all');
+    const count=selectedRows.size;
+    selectAll.checked=count>0&&count===rows.length;
+    selectAll.indeterminate=count>0&&count<rows.length;
+    selectionLabel.textContent='已选 '+count+' 项';
+    batch.disabled=save.disabled||!count;
+  }
+  function paint(){
+    const content=rows.map((row,i)=>`<tr>
+      <td class="letter-selection-cell"><input type="checkbox" data-select-row="${i}" aria-label="选择第${i+1}行" ${selectedRows.has(row)?'checked':''}></td>
+      ${TABLE_FIELDS.map(([key,label])=>`<td>${cell(row,i,key,label)}</td>`).join('')}
+      <td><button type="button" data-delete-row="${i}" aria-label="删除第${i+1}行">删除</button></td></tr>`).join('');
+    grid.innerHTML=`<table class="letter-input-table letter-edit-table" aria-label="协议清单">
+      <thead><tr><th class="letter-selection-cell"><input id="letter-manager-select-all" type="checkbox" aria-label="全选协议事项" ${rows.length?'':'disabled'}></th>
+      ${TABLE_FIELDS.map(([,label])=>`<th>${label}</th>`).join('')}<th>操作</th></tr></thead>
+      <tbody>${content||`<tr><td colspan="${TABLE_FIELDS.length+2}">暂无协议事项</td></tr>`}</tbody></table>`;
+    updateSelection();
+  }
+  function workingInput(source=rows){
+    const ids=source.map(row=>String(row.id??'').trim()||originals.get(row).id);
+    const values=source.map((row,i)=>TABLE_FIELDS.map(([key])=>key==='id'?ids[i]:row[key]??''));
+    const recorded=source.map((row,i)=>({...originals.get(row),id:ids[i]}));
+    const agreements=source.length?agreementsFromRows([TABLE_FIELDS.map(([,label])=>label),...values],recorded,{allowMissingUnit:true}).agreements:[];
+    const input={...current,agreements};
+    validateLettersInput(input,{allowEmpty:true});
+    return input;
+  }
+  function toggleChoices(selected){
+    for(const [button,menu] of [[add,addChoices],[batch,batchChoices]]){
+      menu.hidden=menu!==selected;
+      button.setAttribute('aria-expanded',String(!menu.hidden));
+    }
+  }
+  async function perform(operation){
+    if(save.disabled)return;
+    save.disabled=add.disabled=batch.disabled=true;
+    grid.inert=true;
+    error.textContent='';
+    notice.textContent='';
+    toggleChoices(null);
+    try { await operation(); }
+    catch(e){ if(grid.isConnected)error.textContent=e.message; }
+    finally { save.disabled=add.disabled=false;grid.inert=false;updateSelection(); }
+  }
+  const updateCell=({target})=>{if(target.dataset.col)rows[+target.dataset.row][target.dataset.col]=target.value;};
+  grid.oninput=updateCell;
+  grid.onchange=event=>{
+    const input=event.target;
+    if(input.id==='letter-manager-select-all'){
+      selectedRows.clear();
+      if(input.checked)rows.forEach(row=>selectedRows.add(row));
+      for(const checkbox of grid.querySelectorAll('[data-select-row]'))checkbox.checked=input.checked;
+    }else if(input.hasAttribute('data-select-row')){
+      const row=rows[+input.dataset.selectRow];
+      if(input.checked)selectedRows.add(row);
+      else selectedRows.delete(row);
+    }else{
+      updateCell(event);
+      return;
+    }
+    updateSelection();
   };
+  grid.onclick=e=>{
+    const button=e.target.closest('[data-delete-row]');
+    if(button){
+      const [row]=rows.splice(+button.dataset.deleteRow,1);
+      selectedRows.delete(row);
+      paint();notice.textContent='';error.textContent='';
+    }
+  };
+  const toolbar=dialog.querySelector('.letter-manager-toolbar');
+  toolbar.closest('.modal-body').addEventListener('click',event=>{
+    if(!toolbar.contains(event.target))toggleChoices(null);
+  });
+  toolbar.addEventListener('focusout',event=>{
+    if(event.relatedTarget&&!toolbar.contains(event.relatedTarget))toggleChoices(null);
+  });
+  toolbar.addEventListener('keydown',event=>{
+    if(event.key!=='Escape'||addChoices.hidden&&batchChoices.hidden)return;
+    event.preventDefault();
+    const trigger=addChoices.hidden?batch:add;
+    toggleChoices(null);
+    trigger.focus();
+  });
+  add.onclick=()=>toggleChoices(addChoices.hidden?addChoices:null);
+  batch.onclick=()=>toggleChoices(batchChoices.hidden?batchChoices:null);
+  $('#letter-manager-manual').onclick=()=>{
+    toggleChoices(null);
+    if(rows.length>=500){error.textContent='最多 500 项协议';return;}
+    rows.push(makeRow({id:'AGR-'+crypto.randomUUID(),scope:'',unit:'',type:'general',points:'',round:'first',status:'未发函',facts:{},attachments:[]}));
+    error.textContent='';
+    notice.textContent='';
+    paint();
+    grid.querySelector(`[data-row="${rows.length-1}"][data-col="unit"]`)?.focus();
+  };
+  for(const format of ['json','excel']){
+    const field=$('#letter-manager-'+format+'-file');
+    $('#letter-manager-'+format).onclick=()=>{toggleChoices(null);field.click();};
+    field.onchange=async()=>{
+      const file=field.files[0];
+      field.value='';
+      if(!file)return;
+      await perform(async()=>{
+        const imported=await readManagementImport(file,format,current,api);
+        if(!dialog.open||!grid.isConnected)return;
+        const existingIds=new Set(rows.map(row=>String(row.id??'').trim()||originals.get(row).id));
+        const fresh=imported.filter(row=>!existingIds.has(row.id));
+        if(rows.length+fresh.length>500)throw new Error('导入后协议事项不能超过 500 项');
+        rows.push(...fresh.map(makeRow));
+        paint();
+        const duplicates=imported.length-fresh.length;
+        notice.textContent=`已加入 ${fresh.length} 项${duplicates?`，跳过 ${duplicates} 项重复编号`:''}。保存清单后生效。`;
+      });
+    };
+  }
+  $('#letter-manager-delete-selected').onclick=()=>{
+    const count=selectedRows.size;
+    if(!count)return;
+    for(let i=rows.length-1;i>=0;i--)if(selectedRows.has(rows[i]))rows.splice(i,1);
+    selectedRows.clear();
+    toggleChoices(null);
+    paint();
+    error.textContent='';
+    notice.textContent='已移除 '+count+' 项。点击「保存清单」后生效。';
+  };
+  const selectedInput=()=>workingInput(rows.filter(row=>selectedRows.has(row)));
+  $('#letter-manager-export-json').onclick=()=>perform(async()=>{
+    env.download('协议征询函输入.json',JSON.stringify(selectedInput(),null,2),'application/json');
+  });
+  $('#letter-manager-export-excel').onclick=()=>perform(async()=>{
+    const file=await api('/api/v1/letter-input/export',{input:selectedInput()});
+    if(!dialog.open||!grid.isConnected)return;
+    env.download(file.name,Uint8Array.from(atob(file.base64),letter=>letter.charCodeAt(0)),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  });
+  save.onclick=()=>perform(async()=>{
+    await apply({input:workingInput(),newProject:false,hasProject:false});
+    if(grid.isConnected)dialog.close();
+    env.render();
+  });
   paint();
-  $('#letter-table-add').onclick = () => {if(rows.length>=500){$('#letter-table-error').textContent='最多500项协议';return;}rows.push({id:'AGR-'+crypto.randomUUID(),scope:'',unit:'',type:'general',points:'',round:'first',status:'未发函',previousLetter:'',changeSummary:''});paint();};
-  $('#letter-table-save').onclick = async () => {
-    try {
-      const result = rows.length ? agreementsFromRows([TABLE_FIELDS.map(([,label])=>label),...rows.map(a=>TABLE_FIELDS.map(([key])=>a[key]||''))], current.agreements) : {agreements:[]};
-      const input = {...structuredClone(current),agreements:result.agreements};
-      validateLettersInput(input,{allowEmpty:true});
-      $('#letter-table-save').disabled = true;
-      await apply({input,newProject:false,hasProject:false});
-      $('#dialog').close(); env.render();
-    } catch(e) {$('#letter-table-error').textContent=e.message;$('#letter-table-save').disabled=false;}
-  };
 }

@@ -1,4 +1,3 @@
-import {importReportMatters} from './report-import.mjs';
 import {loadTemplate} from '../../shared/template.mjs';
 import {currentAccount,workspaceStorage} from '../../dist/session-ui.mjs';
 import {readLettersDocument} from '../../../ConsultationLetters/dist/letter-input-document.mjs';
@@ -6,7 +5,7 @@ import {jsonEqual} from '../../../ConsultationLetters/dist/json-values.mjs';
 import {emptyLettersInput} from '../../shared/projects/workspace-state.mjs';
 import {rankAgreements,searchSummary} from '../../../ConsultationLetters/dist/letter-search.mjs';
 import {materialCheckItems} from '../../../ConsultationLetters/dist/letter-materials.mjs';
-import {openLetterTableImport,editLetterTable} from './letter-table-ui.mjs';
+import {openLetterTableImport,manageLetterTable} from './letter-table-ui.mjs';
 import {letterContext} from '../../../ConsultationLetters/dist/letter-table.mjs';
 import {CROSSING_FIELDS,crossingRows} from '../../../ConsultationLetters/dist/letter-rules.mjs';
 import {templateManager,directoryManager,recipientRecommendations,correspondenceForm} from './letters-management.mjs';
@@ -27,7 +26,7 @@ export function searchLetterAgreements(value){
 
 const letterStorage=()=>workspaceStorage(globalThis.localStorage);
 function store(value=state,storageKey=key){letterStorage().setItem(storageKey,JSON.stringify(value));env?.queueWorkspace?.()}
-async function applyTableInput(parsed){
+async function applyTableInput(parsed,{editing=false}={}){
  const next=parsed.input;agreementQuery='';
  letterStorage().setItem('tx-letters-import-backup-'+crypto.randomUUID(),JSON.stringify({storageKey:key,state,at:new Date().toISOString()}));
  if(parsed.newProject){
@@ -38,7 +37,7 @@ async function applyTableInput(parsed){
   delete state.listConfirmation;delete state.simulationView;active=0;
   await syncInput();
  }
- env.toast('已导入 '+next.agreements.length+' 项协议'+(parsed.selectedIds?'，按表格勾选 '+parsed.selectedIds.length+' 项':next.agreements.length>30?'，本次勾选前30项':'')+'，请核对本轮收函单位和事项');
+ env.toast(editing?'协议清单已保存，共 '+next.agreements.length+' 项':'已导入 '+next.agreements.length+' 项协议'+(parsed.selectedIds?'，按表格勾选 '+parsed.selectedIds.length+' 项':next.agreements.length>30?'，本次勾选前30项':'')+'，请核对本轮收函单位和事项');
 }
 function button(action,label,cls='',extra=''){return `<button class="${cls}" data-action="letter-ui" data-op="${action}" ${extra}>${label}</button>`}
 function field(id,label,value='',type='text'){return `<label class="field"><span>${esc(label)}</span>${type==='textarea'?`<textarea id="${id}" rows="3">${esc(value)}</textarea>`:`<input id="${id}" type="${type}" ${type==='number'?'step="any"':''} value="${esc(value)}">`}</label>`}
@@ -132,15 +131,9 @@ function moreActions(disabled,simulation=false){
   ['recommend-recipients','匹配征询单位','按目录匹配线路区段，确认后加入协议清单。',disabled||(simulation?'disabled':'')],
   ['manage-directory','管理单位资料','导入和查看单位目录、行政区划及线路空间关系。',disabled||currentAccount?.role==='user'],
   ['manage-templates','管理函件模板','新增、修改、启停模板，并查看历史版本。',disabled||currentAccount?.role==='user'],
-  ['xlsx','导出 Excel 台账','下载当前任务的函件、发出和回复记录台账。',disabled||(!chosenTask()?'disabled':'')],
-  ['simulate','运行模拟流程','调用模型补齐模拟资料，完成起草、确认和导出。',disabled],
-  ['run-template','生成模板草稿','按选定模板生成草稿，不调用大模型。',disabled],
-  ...(simulation?[]:[
-   ['reset-agreements','协议清单重置','清空当前路径的协议清单及函件，保留工程信息。',disabled],
-   ['reset-project','系统重置','清空当前工程各路径的填写资料、协议清单及函件。',disabled]
-  ])
+  ['xlsx','导出 Excel 台账','下载当前任务的函件、发出和回复记录台账。',disabled||(!chosenTask()?'disabled':'')]
  ];
- return `<details class="letter-more"><summary>更多操作<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></summary><div class="letter-more-menu">${items.map(([op,title,description,extra])=>(['simulate','reset-agreements'].includes(op)?'<hr class="letter-more-divider">':'')+button(op,`<span class="letter-more-title">${esc(title)}</span><span class="letter-more-description">${esc(description)}</span>`,'letter-more-item',extra)).join('')}</div></details>`;
+ return `<details class="letter-more"><summary>更多操作<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></summary><div class="letter-more-menu">${items.map(([op,title,description,extra])=>button(op,`<span class="letter-more-title">${esc(title)}</span><span class="letter-more-description">${esc(description)}</span>`,'letter-more-item',extra)).join('')}</div></details>`;
 }
 function syncNotice(t,changed,busy){
  const error=state.syncError?.taskId===t?.id?state.syncError:null;
@@ -152,7 +145,7 @@ function elapsed(start,end){const seconds=Math.max(0,Math.floor(((end?Date.parse
 function livePanel(t){
  if(t?.status!=='running')return '';
  const l=t.result.letters.find(x=>x.id===t.currentLetterId);
- const phase={retrieving:'正在检索参考资料',waiting:l?.live?.stream?'等待模型返回正文':'等待模型返回（当前未启用流式接收）',thinking:'模型正在思考，等待正文',writing:'正在接收正文',checking:'正在检查正文结构与事实引用'}[l?.live?.phase]||'正在准备生成';
+ const phase={retrieving:'正在检索参考资料',waiting:'等待模型返回正文',thinking:'模型正在思考，等待正文',writing:'正在接收正文',checking:'正在检查正文结构与事实引用'}[l?.live?.phase]||'正在准备生成';
  return `<div class="letter-live" role="status"><div><b>当前单位：${esc(t.currentUnit||'准备中')}</b><span class="timer">已等待 ${elapsed(t.startedAt||t.createdAt)}</span></div><p>${esc(t.simulation?t.progress:phase)} · 已完成 ${t.result.letters.filter(x=>!inProgress(x)).length} / ${t.result.letters.length} 份</p><small>${t.simulation?'模拟阶段：'+esc(t.simulation.stage)+'。模型补全及正文检查通过后自动模拟确认。':(l?.live?.attempt>1?'正在自动修正上次未通过检查的正文。':'')+'生成中的文字为预览，完整输出通过检查后才可复核。'}</small></div>`;
 }
 function retrievalPanel(letter){
@@ -201,10 +194,7 @@ export function renderLetters(e){
    connectionNotice: t?.status==='running'&&watcherErrors.has(t.id)?'<div class="notice" role="status">任务状态连接暂时中断，正在自动重试。</div>':'',
    agreementCount: input.agreements.length,
    simulationHelp: t?.simulation?'<p class="muted">下方展示模拟副本中的单位，点击“返回真实资料”恢复编辑。</p>':'',
-   inputActions: t?.simulation?'':`<div class="letter-input-actions">
-     <div class="letter-action-group" role="group" aria-label="新增协议事项">${button('import-report','从路径报告导入','small',disabled)}${button('add','手动新增','small',disabled)}</div>
-     <div class="letter-action-group" role="group" aria-label="批量处理协议清单">${button('edit-table','批量编辑','small',disabled)}${button('download-input','批量导出 JSON','small',!input.project.id?'disabled':'')}</div>
-   </div>`,
+   agreementManagement: t?.simulation?'':button('manage-agreements','协议管理','small',`aria-haspopup="dialog" ${disabled}`),
    searchQuery: esc(agreementQuery),
    clearHidden: agreementQuery?'':'hidden',
    searchSummary: esc(searchSummary(rankedAgreements,agreementQuery)),
@@ -281,18 +271,14 @@ export async function handleLetters(b){try{const op=b.dataset.op,i=Number(b.data
  if(op==='materials-checklist'){if(!t)throw new Error('请先生成任务');return await downloadExport(t,'materials-docx')}
  if(op==='confirm-list')return confirmList();
  if(op==='import-table')return openLetterTableImport(env,b.dataset.createProject==='true'?emptyLettersInput():structuredClone(state.input),api,b.dataset.createProject==='true'?parsed=>applyTableInput({...parsed,newProject:true,createOnly:true}):applyTableInput);
- if(op==='import-report'){
-  const local=state,storageKey=key;
-  return await importReportMatters(env,api,structuredClone(state.input),async additions=>{
-   if(state!==local||key!==storageKey)throw new Error('当前工程已切换，请在对应工程重新导入');
-   const fresh=additions.filter(a=>!state.input.agreements.some(x=>x.recipientEvidence?.sourceJob===a.recipientEvidence.sourceJob&&x.recipientEvidence?.relationId===a.recipientEvidence.relationId));
-   const input={...state.input,agreements:[...state.input.agreements,...fresh]};
-   validateLettersInput(input);state.input=input;
-   state.selected=[...new Set([...(state.selected||[]),...fresh.map(a=>a.id)])];
-   active=0;await syncInput({refresh:true});
+ if(op==='manage-agreements'){
+  const target=env,local=state,storageKey=key;
+  return manageLetterTable(target,structuredClone(local.input),(path,body)=>api(path,body,target),async parsed=>{
+   if(state!==local||key!==storageKey)throw new Error('当前工程或资料已切换，请重新打开协议管理');
+   const remaining=new Set(parsed.input.agreements.map(a=>a.id));
+   await applyTableInput({...parsed,selectedIds:selectedAgreements().map(a=>a.id).filter(id=>remaining.has(id))},{editing:true});
   });
  }
- if(op==='edit-table')return editLetterTable(env,structuredClone(state.input),parsed=>applyTableInput({...parsed,selectedIds:selectedAgreements().map(a=>a.id).filter(id=>parsed.input.agreements.some(a=>a.id===id))}));
  if(op==='manage-templates')return await templateManager(env,api);
  if(op==='manage-directory')return await directoryManager(env,api,state.input);
  if(op==='real-view'){delete state.simulationView;store();active=0;env.render();return}

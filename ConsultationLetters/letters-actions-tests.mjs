@@ -81,7 +81,7 @@ test('搜索排序后编辑索引对应原事项，勾选重绘保留排序，�
 test('空白工程不显示旧单位和演示输入，禁止起草；导入入口仍可使用',async()=>{
  const f=fixture();f.env.context=emptyWorkspace();f.env.routeId='';f.env.render();
  assert.match(f.html,/协议清单 · 0/);assert.doesNotMatch(f.html,/示例林业|粤东|云峰|class="letter-paper/);
- assert.match(f.html,/data-op="run-llm" disabled/);assert.match(f.html,/data-op="add" disabled/);
+ assert.match(f.html,/data-op="run-llm" disabled/);assert.match(f.html,/data-op="manage-agreements" aria-haspopup="dialog" disabled/);
  await handleLetters({dataset:{op:'run-llm'}});assert.match(f.toasts.at(-1),/先在“工程管理”中新建或导入/);
  await handleLetters({dataset:{op:'import-table'}});assert.equal(f.modal.title,'导入工程与协议清单');
 });
@@ -139,14 +139,14 @@ test('工程资料编辑集中到工程管理，起草位于函件预览且不�
  assert.equal((f.html.match(/data-op="run-llm"/g)||[]).length,1);
  assert.doesNotMatch(main,/生成模板草稿|更新资料|data-op="sync"|data-op="reset-|<summary>重置/);
  assert.match(header,/<details class="letter-more"><summary>更多操作/);
- assert.match(header,/<details[^>]*>[\s\S]*data-op="run-template"[\s\S]*<\/details>/);
  const menu=header.match(/<details class="letter-more"><summary>[\s\S]*?<div class="letter-more-menu">([\s\S]*?)<\/div>/)[1];
- assert.equal((menu.match(/class="letter-more-item"/g)||[]).length,8);
- assert.equal((menu.match(/class="letter-more-title"/g)||[]).length,8);
- assert.equal((menu.match(/class="letter-more-description"/g)||[]).length,8);
- assert.equal((menu.match(/<hr class="letter-more-divider">/g)||[]).length,2);
- assert.match(menu,/data-op="xlsx"[\s\S]*<\/button><hr class="letter-more-divider"><button[^>]*data-op="simulate"[\s\S]*data-op="run-template"/);
- assert.match(menu,/data-op="reset-agreements"[\s\S]*协议清单重置[\s\S]*data-op="reset-project"[\s\S]*系统重置/);
+ assert.equal((menu.match(/class="letter-more-item"/g)||[]).length,4);
+ assert.equal((menu.match(/class="letter-more-title"/g)||[]).length,4);
+ assert.equal((menu.match(/class="letter-more-description"/g)||[]).length,4);
+ assert.doesNotMatch(menu,/letter-more-divider/);
+ assert.match(menu,/data-op="xlsx"/);
+ assert.doesNotMatch(menu,/data-op="(?:simulate|run-template)"|运行模拟流程|生成模板草稿/);
+ assert.doesNotMatch(menu,/data-op="reset-|协议清单重置|系统重置/);
  assert.doesNotMatch(menu,/<p>|征询单位建议/);
  assert.doesNotMatch(f.html,/data-op="sync"|data-op="import-table"/);
 });
@@ -447,7 +447,6 @@ test('模拟入口提交独立副本，展示模拟结果并能返回原任务�
  const original=globalThis.fetch;
  try{
   const f=fixture(),source=structuredClone(f.input),requests=[];
-  assert.match(f.html,/<details[^>]*>[\s\S]*data-op="simulate"[^>]*>[\s\S]*?运行模拟流程/);
   globalThis.fetch=async(url,options)=>{
    const b=JSON.parse(options.body);requests.push(b);
    if(url.endsWith('/api/v1/context'))return new Response(JSON.stringify({contextId:'ctx'}));
@@ -518,7 +517,6 @@ test('重置确认后清空清单、选择、正文和填写内容，备份旧�
  try{
   globalThis.fetch=async()=>{calls++;throw new Error('重置不得调用接口或大模型')};
   const f=fixture({stale:true}),before=f.storage.get(f.key),task=structuredClone(f.task),config=structuredClone(f.env.config);
-  assert.match(f.html,/data-op="reset-project"[\s\S]*?系统重置/);
   await handleLetters({dataset:{op:'reset-project'}});
   assert.equal(f.modal.title,'系统重置');assert.equal(f.storage.get(f.key),before);
   await f.field('#letter-save').onclick();

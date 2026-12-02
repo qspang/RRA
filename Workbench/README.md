@@ -56,8 +56,8 @@
 
 设置菜单中的“征询函模型配置”用于征询函，“路径报告模型配置”用于三个报告智能体及文字、图像问答。两个入口只对管理员开放。报告配置保存于 `RoadDescription/.secrets/report-models.json`，重启后恢复，空密钥保留原值；只有勾选清除才删除。测试已保存配置会真实调用相应模型，并登记账号 Token。报告任务提交时保存独立的凭据快照，换机时须随私有任务目录一起迁移，不能提交 Git。
 
-## GIS 征询事项导入
+## 协议清单管理与 GIS 接口
 
-`modules/letters/report-import.mjs` 负责报告选择、案例内方案选择、单位候选、人工核对和加入清单。后端由 `RoadDescription/road_description/letter_candidates.py` 从 GIS 事实准备事项，经 `/api/kml-jobs/<id>/letter-candidates` 返回来源编号、区县代码、里程和空间关系；工程或版本不一致返回 409。
+协议管理窗口在 `modules/letters/letter-table-ui.mjs`，支持表格编辑、新增事项、JSON 与 Excel 导入，以及对所选事项批量导出或删除。GIS 接口仍由 `RoadDescription/road_description/letter_candidates.py` 从 GIS 事实准备事项，经 `/api/kml-jobs/<id>/letter-candidates` 返回来源编号、区县代码、里程和空间关系；工程或版本不一致返回 409。
 
 单位匹配沿用 `ConsultationLetters/backend/letter-resources.mjs` 的类型、区划或对象、有效期和关系规则。`POST /api/v1/letter-resources` 的 `recommend` 支持临时 `relations`，只预览候选，不写回单位目录和原有关系。人工确认后的来源证据随协议事项保存到当前工程，再接入已有函件起草、附件和复核流程。无目录匹配可留空待补，手填单位须填写管理归属依据。

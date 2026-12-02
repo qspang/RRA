@@ -16,7 +16,7 @@ import {resolveExportPython} from './backend/python-runtime.mjs';
 import {createLetterResources,upgradeLetterResources,updateLetterResources,recommendRecipients,validateRecipientReferences} from './backend/letter-resources.mjs';
 import {recordCorrespondence} from './backend/letter-ledger.mjs';
 import {runSimulation} from './backend/letters-simulation.mjs';
-import {readLetterWorkbook} from './backend/letter-xlsx.mjs';
+import {readLetterWorkbook, writeLetterWorkbook} from './backend/letter-xlsx.mjs';
 import {materialsChecklistData} from './dist/letter-materials.mjs';
 import {registerContext} from './backend/context-store.mjs';
 import {openRepository,databaseStatus} from './backend/database.mjs';
@@ -179,6 +179,7 @@ const server=http.createServer(async(req,res)=>{try{
   }db.letterResources=updateLetterResources(db.letterResources,b);await save();await knowledge.invalidateTemplates(db.letterResources.templates);json(res,200,db.letterResources);return}
  if(p==='/api/v1/model-config'){json(res,200,await model.update(b));return}
  if(p==='/api/v1/letter-input/parse'){json(res,200,await readLetterWorkbook(root,b));return}
+ if(p==='/api/v1/letter-input/export'){json(res,200,await writeLetterWorkbook(root,b));return}
  if(p==='/api/v1/model-test'){const r=await chatJSON(usage.tracked(model.get(),access.user,{source:"model-test"}),[{role:'system',content:'仅输出JSON对象。'},{role:'user',content:'返回 {"ok":true}，用于连通性检查，不生成其他内容。'}],{timeout:180000});if(r.output.ok!==true)throw new Error('已收到模型响应，但 JSON 格式检查未通过');json(res,200,{ok:true,model:r.model,durationMs:r.durationMs,stream:r.stream,thinkingMode:r.thinkingMode,usage:r.usage});return}
  if(p==='/api/v1/assets'){
   const name=path.basename(String(b.name||'')),extension=path.extname(name).toLowerCase();if(!['.pdf','.docx','.doc','.xlsx','.xls','.csv','.txt','.png','.jpg','.jpeg','.dwg','.dxf'].includes(extension))throw new Error('附件类型不支持');

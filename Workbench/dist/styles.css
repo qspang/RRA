@@ -37,8 +37,6 @@
 .project-info-summary{margin-top:24px;padding-top:20px;border-top:1px solid var(--line)}
 .project-info-summary>div{min-height:22px;max-height:110px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.9;color:#61786a;margin-bottom:20px}
 .project-info-summary>div:last-child{margin-bottom:0}
-.project-info-bottom{margin-top:22px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;border-top:1px solid var(--line);padding-top:18px}
-.project-info-bottom>span{font-size:11px;color:#83958a}
 @media(max-width:600px){.project-info-grid{grid-template-columns:1fr;gap:24px}}
 
 

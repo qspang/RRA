@@ -1,4 +1,5 @@
 """Four module entry points share real account sessions and a durable project list."""
+import base64
 import json
 
 from road_description.io import write_json
@@ -78,9 +79,11 @@ def test_shared_session_and_project_lifecycle(tmp_path, monkeypatch):
                 pw.expect(page.get_by_role('button', name='确认清单', exact=True)).to_have_count(0)
                 pw.expect(page.get_by_role('button', name='下载输入 JSON', exact=True)).to_have_count(0)
                 pw.expect(page.get_by_text('支持一般、接地极、河道、公路', exact=False)).to_have_count(0)
-                add_actions = page.get_by_role('group', name='新增协议事项')
-                pw.expect(add_actions.get_by_role('button', name='从路径报告导入', exact=True)).to_be_visible()
-                pw.expect(add_actions.get_by_role('button', name='手动新增', exact=True)).to_be_visible()
+                header = page.locator('.letter-agreements-head')
+                pw.expect(header.get_by_role('button', name='协议管理', exact=True)).to_be_visible()
+                pw.expect(page.get_by_role('button', name='从路径报告导入', exact=True)).to_have_count(0)
+                pw.expect(page.get_by_role('button', name='手动新增', exact=True)).to_have_count(0)
+                pw.expect(page.get_by_role('button', name='批量导出 JSON', exact=True)).to_have_count(0)
         manage.click()
         page.get_by_role('button',name='取消选择',exact=True).click()
         page.reload()
@@ -88,7 +91,7 @@ def test_shared_session_and_project_lifecycle(tmp_path, monkeypatch):
         manage.click()
         page.locator('[data-action=select-project]').click()
         pw.expect(manage).to_contain_text('测试线路甲')
-        # GIS -> current project report -> directory preview -> confirmed draft matters.
+        # The report retains GIS facts and project ownership independently of the editor.
         stored = page.evaluate("Object.keys(localStorage).filter(k=>k.includes('tx-letters-v2-')).map(k=>JSON.parse(localStorage[k]))")
         letter_input = next(item['input'] for item in stored if item.get('input',{}).get('project',{}).get('name')=='测试线路甲')
         project = letter_input['project']
@@ -122,56 +125,122 @@ def test_shared_session_and_project_lifecycle(tmp_path, monkeypatch):
         pw.expect(page.locator('[data-kind=lower]')).to_have_attribute('aria-pressed','true')
         page.go_forward()
         pw.expect(page.locator('main')).to_have_attribute('data-view','letters')
-        mismatch=page.request.get(base+f'/api/kml-jobs/{jid}/letter-candidates?projectId=wrong').status
-        assert mismatch==409
+        owner = {'projectId':project['id'],'projectVersion':project['version']}
+        candidate_url = base+f'/api/kml-jobs/{jid}/letter-candidates'
+        assert page.request.get(candidate_url,params={**owner,'projectId':'wrong'}).status==409
+        candidates = page.request.get(candidate_url,params=owner).json()
+        chosen_scheme = next(s for s in candidates['schemes'] if s['id']=='lower')
+        fact = chosen_scheme['items'][0]
+        assert fact['featureName']=='测试高速' and fact['scope']=='K1.234'
+        assert page.request.get(base+f'/api/kml-jobs/{other.name}/letter-candidates',params=owner).ok
         resources=page.request.get(base+'/api/v1/letter-resources').json()
-        page.locator('[data-op=import-report]').click()
-        pw.expect(page.locator('#gis-job')).to_have_value(jid)
-        pw.expect(page.locator('#gis-scheme')).to_have_value('lower')
-        # The second job already has facts, even though assembly has not published its report.
-        page.locator('#gis-job').select_option(other.name)
-        pw.expect(page.locator('#gis-load')).to_be_enabled()
-        page.locator('#gis-job').select_option(jid)
-        pw.expect(page.locator('#gis-scheme')).to_have_value('lower')
-        page.locator('#gis-load').click()
-        pw.expect(page.locator('.gis-matters')).to_contain_text('测试高速')
-        page.locator('[data-pick="0"]').check()
-        page.locator('#gis-reviewer').fill('浏览器核验人员')
-        page.locator('#gis-confirm').check()
-        page.locator('#gis-apply').click()
-        pw.expect(page.locator('#dialog')).not_to_be_visible()
-        stored=page.evaluate("Object.keys(localStorage).filter(k=>k.includes('tx-letters-v2-')).map(k=>JSON.parse(localStorage[k]))")
-        imported=next(a for item in stored for a in item.get('input',{}).get('agreements',[]) if a.get('recipientEvidence',{}).get('sourceJob')==jid)
-        assert imported['recipientEvidence']['sourceScheme']=='lower'
-        assert imported['unit']=='' and imported['scope']=='K1.234'
-        assert imported['recipientEvidence']['spatialReviewedBy']=='浏览器核验人员'
+        imported = dict(id=fact['id'],unit='测试公路管理单位',scope=fact['scope'],type=fact['type'],
+                        points=fact['points'],round='first',status='未发函',facts={'facilityName':fact['featureName']},attachments=[])
+        json_path = tmp_path/'协议清单.json'
+        write_json(json_path,{**letter_input,'agreements':[imported]})
+        manage_agreements = page.get_by_role('button',name='协议管理',exact=True)
+        agreement_dialog = page.get_by_role('dialog',name='协议清单管理',exact=True)
+        manage_agreements.click()
+        pw.expect(agreement_dialog).to_be_visible()
+        pw.expect(agreement_dialog.locator('.modal-footer button')).to_have_text(['保存清单','取消'])
+        table = agreement_dialog.get_by_role('table', name='协议清单')
+        batch = agreement_dialog.locator('#letter-manager-batch')
+        batch_options = agreement_dialog.get_by_role('group', name='批量操作选项')
+        select_all = agreement_dialog.locator('#letter-manager-select-all')
+        pw.expect(batch).to_be_disabled()
+        pw.expect(select_all).to_be_disabled()
+        table_top = table.bounding_box()['y']
+        agreement_dialog.locator('#letter-manager-add').click()
+        for name in ('手动填入','导入 JSON','导入 Excel'):
+            pw.expect(agreement_dialog.get_by_role('button',name=name,exact=True)).to_be_visible()
+        assert table.bounding_box()['y'] == table_top
+        agreement_dialog.locator('#letter-manager-manual').click()
+        manual = agreement_dialog.locator('[data-col=unit]').first
+        manual.fill('手动录入测试单位')
+        first_row = agreement_dialog.locator('[data-select-row="0"]')
+        first_row.check()
+        pw.expect(select_all).to_be_checked()
+        table_top = table.bounding_box()['y']
+        batch.click()
+        pw.expect(agreement_dialog.get_by_role('group', name='新增方式')).to_be_hidden()
+        pw.expect(batch_options).to_be_visible()
+        assert table.bounding_box()['y'] == table_top
+        page.keyboard.press('Escape')
+        pw.expect(agreement_dialog).to_be_visible()
+        pw.expect(batch_options).to_be_hidden()
+        first_row.uncheck()
+        pw.expect(batch).to_be_disabled()
+        agreement_dialog.locator('#letter-manager-add').click()
+        with page.expect_file_chooser() as json_chooser:
+            agreement_dialog.locator('#letter-manager-json').click()
+        json_chooser.value.set_files(json_path)
+        units = agreement_dialog.locator('[data-col=unit]')
+        pw.expect(units).to_have_count(2)
+        pw.expect(units.nth(1)).to_have_value(imported['unit'])
+        pw.expect(page.locator(f'#letter-agreement-{imported["id"]}')).to_have_count(0)
+        agreement_dialog.get_by_role('button',name='保存清单',exact=True).click()
+        pw.expect(agreement_dialog).not_to_be_visible()
         page.reload()
         project_toolbar = page.get_by_role('region', name='当前工程').locator('.project-manager-tools')
         pw.expect(project_toolbar.locator(':scope > *')).to_have_count(1)
         agreement_checkbox = page.locator(f'#letter-agreement-{imported["id"]}').get_by_role('checkbox')
-        pw.expect(agreement_checkbox).to_be_checked()
-        for checked in (False, True):
+        pw.expect(agreement_checkbox).to_be_visible()
+        was_checked = agreement_checkbox.is_checked()
+        for checked in (not was_checked, was_checked):
             with page.expect_response(lambda r: r.url.endswith('/api/v1/projects') and
                                       r.request.method == 'POST' and r.ok):
                 agreement_checkbox.set_checked(checked)
             pw.expect(project_toolbar.locator(':scope > *')).to_have_count(1)
             pw.expect(project_toolbar.get_by_text('已保存到数据库', exact=True)).to_have_count(0)
-        batch_actions = page.get_by_role('group', name='批量处理协议清单')
-        with page.expect_download() as toolbar_download:
-            batch_actions.get_by_role('button', name='批量导出 JSON', exact=True).click()
-        toolbar_json = json.loads(toolbar_download.value.path().read_text(encoding='utf-8'))
-        assert toolbar_json['project']['id'] == project['id']
-        assert imported in toolbar_json['agreements']
-        batch_actions.get_by_role('button', name='批量编辑', exact=True).click()
-        batch_edit = page.get_by_role('dialog', name='批量编辑协议清单')
-        pw.expect(batch_edit).to_be_visible()
-        pw.expect(batch_edit.locator('.modal-footer button')).to_have_text(['保存清单', '取消'])
-        page.keyboard.press('Escape')
+        manage_agreements.click()
+        pw.expect(batch).to_be_disabled()
+        agreement_dialog.locator('[data-select-row="1"]').check()
+        assert select_all.evaluate('(checkbox) => checkbox.indeterminate')
+        pw.expect(agreement_checkbox).to_be_checked(checked=was_checked)
+        batch.click()
+        pw.expect(batch_options).to_be_visible()
+        with page.expect_download() as json_download:
+            agreement_dialog.locator('#letter-manager-export-json').click()
+        exported = json.loads(json_download.value.path().read_text(encoding='utf-8'))
+        assert exported['project']['id']==project['id']
+        saved, = exported['agreements']
+        assert all(saved[k]==v for k,v in imported.items())
+        select_all.check()
+        pw.expect(agreement_dialog.locator('[data-select-row="0"]')).to_be_checked()
+        pw.expect(agreement_dialog.locator('[data-select-row="1"]')).to_be_checked()
+        excel_option = agreement_dialog.locator('#letter-manager-export-excel')
+        if not excel_option.is_visible():
+            batch.click()
+        with page.expect_download() as excel_download:
+            excel_option.click()
+        workbook = excel_download.value
+        assert workbook.suggested_filename.endswith('.xlsx')
+        parsed = page.request.post(base+'/api/v1/letter-input/parse',data={
+            'name':workbook.suggested_filename,'base64':base64.b64encode(workbook.path().read_bytes()).decode('ascii'),
+        })
+        assert parsed.ok, parsed.text()
+        excel_rows = parsed.json()['sheets'][0]['rows']
+        assert len(excel_rows)==3
+        assert any(imported['unit'] in row for row in excel_rows)
+        assert any('手动录入测试单位' in row for row in excel_rows)
+        batch.click()
+        agreement_dialog.locator('#letter-manager-delete-selected').click()
+        pw.expect(units).to_have_count(0)
+        pw.expect(batch).to_be_disabled()
+        pw.expect(agreement_checkbox).to_have_count(1)
+        agreement_dialog.get_by_role('button',name='取消',exact=True).click()
+        pw.expect(agreement_dialog).not_to_be_visible()
+        pw.expect(agreement_checkbox).to_be_visible()
+        manage_agreements.click()
+        pw.expect(units).to_have_count(2)
+        select_all.check()
+        batch.click()
+        agreement_dialog.locator('#letter-manager-delete-selected').click()
+        agreement_dialog.get_by_role('button',name='保存清单',exact=True).click()
+        pw.expect(agreement_dialog).not_to_be_visible()
+        page.reload()
+        pw.expect(page.get_by_role('heading',name='协议清单 · 0',exact=True)).to_be_visible()
         assert page.request.get(base+'/api/v1/letter-resources').json()==resources
-        page.locator('[data-op=import-report]').click()
-        page.locator('#gis-load').click()
-        pw.expect(page.locator('#dialog')).to_contain_text('本次读取 0 项')
-        page.keyboard.press('Escape')
         original=next(r for r in page.request.get(base+'/api/v1/projects').json()['records'] if r['entry']['context']['project']['id']==project['id'])
         # Export the exact historical task from the overview (template mode never calls a model).
         context_id=page.request.post(base+'/api/v1/context',data=original['entry']['context']).json()['contextId']
@@ -192,7 +261,6 @@ def test_shared_session_and_project_lifecycle(tmp_path, monkeypatch):
         page.locator('#delete-project-submit').click()
         pw.expect(page.locator('.project-list-empty')).to_be_visible()
         owner_endpoint=base+f'/api/kml-jobs/{jid}/project'
-        owner={'projectId':project['id'],'projectVersion':project['version']}
         assert page.request.get(owner_endpoint).json()['project_id']==''
         assert page.request.post(owner_endpoint,data=owner).status==409
         created=page.request.post(base+'/api/v1/projects',data={'entry':original['entry'],'workingCopies':{}})

@@ -31,7 +31,7 @@ export function parseTableText(text) {
   row.push(cell); if (row.some(clean)) rows.push(row);
   return rows;
 }
-export function agreementsFromRows(rows, existing = []) {
+export function agreementsFromRows(rows, existing = [], {allowMissingUnit=false}={}) {
   if (!rows?.length) throw new Error('协议清单为空');
   const hs = rows[0].map(header), cols = {};
   for (const [key, names] of Object.entries(aliases)) cols[key] = hs.findIndex(h => names.map(header).includes(h));
@@ -43,7 +43,7 @@ export function agreementsFromRows(rows, existing = []) {
     const get = key => cols[key] < 0 ? '' : clean(r[cols[key]]);
     const id = get('id') || 'AGR-' + crypto.randomUUID();
     if (ids.has(id)) throw new Error(`第${i+2}行协议编号重复：${id}`); ids.add(id);
-    const unit = get('unit'); if (!unit) throw new Error(`第${i+2}行缺少部门或收函单位`);
+    const unit = get('unit'); if (!unit && (!allowMissingUnit || !get('id'))) throw new Error(`第${i+2}行缺少部门或收函单位`);
     const type = typeIds.get(get('type') || 'general');
     if (!type) throw new Error(`第${i+2}行函件类型无效：${get('type')}`);
     const round = rounds.get(get('round') || 'first');
@@ -77,14 +77,14 @@ export function workbookProjects(workbook) {
     return {code,name:values.get('工程名称')||code};
   });
 }
-export function workbookToLetters(workbook, current, projectCode) {
+export function workbookToLetters(workbook, current, projectCode, options) {
   const projects=workbookProjects(workbook);
   if(projects.length>1&&!projectCode)throw new Error('工作簿包含多个工程，请先选择本次工程');
   if(projects.length&&projectCode&&!projects.some(p=>p.code===projectCode))throw new Error('选择的工程不在工作簿中');
   const code=projectCode||projects[0]?.code;
   const list = code?workbook.sheets.find(s=>s.name===code+'_协议清单'):workbook.sheets.find(s => s.name === '协议清单') || workbook.sheets.find(s => s.rows?.[0]?.some(h => aliases.unit.map(header).includes(header(h))));
   if (!list) throw new Error('没有找到“协议清单”工作表，或表头缺少“部门/收函单位”');
-  const parsed = agreementsFromRows(list.rows, []), input = structuredClone(current);
+  const parsed = agreementsFromRows(list.rows, [], options), input = structuredClone(current);
   input.agreements = parsed.agreements; input.templateConfirmed = false;
   const info = workbook.sheets.find(s => s.name === (code?code+'_工程信息':'工程信息'));
   let selectedIds;

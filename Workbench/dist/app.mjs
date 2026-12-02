@@ -404,7 +404,7 @@ function projectModal(){
  const info=rows=>`<dl class="project-info-list">${rows.map(([label,value])=>`<dt>${esc(label)}</dt><dd>${esc(value)}</dd>`).join('')}</dl>`;
  const engineering=info([['工程名称',p.name],['工程编号',p.id],['数据快照',p.version],['电压等级',p.voltage],['设计阶段',p.stage],['当前路径',r.id],['协议事项',p.id?input.agreements.length+' 项':'']]);
  const correspondence=info([['发函单位',p.issuer],['发函日期',p.issueDate],['发文字号',p.documentNumber],['联系人',p.contactName],['联系电话',p.contactPhone],['复函地址',p.replyAddress]]);
- modal('工程信息',`<div class="project-info-grid"><section><h3>工程信息</h3>${engineering}</section><section><h3>发函基础信息</h3>${correspondence}</section></div><section class="project-info-summary"><h3>工程概况</h3><div>${esc(p.overview)}</div><h3>本次路径描述</h3><div>${esc(r.summary)}</div></section><div class="project-info-bottom"><span>运行模式：${config.mode==='demo'?'浏览器演示':'接口服务'}</span></div>`,`<button data-action="edit-project-input" ${editDisabled?'disabled':''}>编辑工程</button><button data-action="close">关闭</button>`,true);
+ modal('工程信息',`<div class="project-info-grid"><section><h3>工程信息</h3>${engineering}</section><section><h3>发函基础信息</h3>${correspondence}</section></div><section class="project-info-summary"><h3>工程概况</h3><div>${esc(p.overview)}</div><h3>本次路径描述</h3><div>${esc(r.summary)}</div></section>`,`<button data-action="edit-project-input" ${editDisabled?'disabled':''}>编辑工程</button><button data-action="close">关闭</button>`,true);
 }
 
 const actions={

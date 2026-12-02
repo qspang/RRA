@@ -147,7 +147,14 @@ const server=http.createServer(async(req,res)=>{try{
  if(req.method!=='POST'){json(res,404,{error:{message:'这是后端服务，请在 http://127.0.0.1:5174 打开前端'}});return}
  if(!req.headers['content-type']?.startsWith('application/json'))throw new Error('请使用 application/json');const b=await body(req);
  checkWorkspaceWrite(access.user,p,b);
- if(p==='/api/v1/projects'){if(!projects)throw new Error('工程数据库未启用，请配置PostgreSQL');json(res,200,b.action==='reset'?await projects.reset(b):await projects.save(b));return}
+ if(p==='/api/v1/projects'){
+  if(!projects)throw new Error('工程数据库未启用，请配置PostgreSQL');
+  if(b.action==='delete'){
+   if(Object.values(db.tasks).some(t=>t.status==='running'&&JSON.stringify([t.projectId,t.projectVersion])===b.key))throw new Error('该工程仍有函件任务运行，请结束后再删除');
+   json(res,200,await projects.remove(b));return;
+  }
+  json(res,200,b.action==='reset'?await projects.reset(b):await projects.save(b));return;
+ }
  if(p==='/api/v1/knowledge'){
   let result;
   if(b.action==='configure')result=await knowledge.configure(b);

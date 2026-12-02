@@ -36,7 +36,7 @@ try{
  Object.assign(input.project,{issuer:'虚构测试单位',contactName:'虚构联系人',contactPhone:'虚构电话',replyAddress:'虚构地址',issueDate:'2026-10-30'});
  const context=letterContext(input),key=JSON.stringify([input.project.id,input.project.version]),record={entry:{key,context,routeId:input.route.id,selected:[input.route.id]},workingCopies:{A:{input,selected:[]}}};
  const saved=await api('/api/v1/projects',record);assert.equal(saved.revision,1);assert.equal((await api('/api/v1/projects')).records[0].workingCopies.A.input.project.id,'PG-QA');
- await api('/api/v1/projects',record,409);const next=structuredClone(record);next.workingCopies.A.input.project.overview='修改后仍保留的工程概况';await api('/api/v1/projects',{...next,expectedRevision:1});
+ await api('/api/v1/projects',record,409);const next=structuredClone(record);next.workingCopies.A.input.project.overview='修改后仍保留的工程概况';await api('/api/v1/projects',{...next,expectedRevision:1,expectedGeneration:saved.generation});
  await api('/api/v1/model-config',{baseUrl:'http://127.0.0.1:4341/v1',model:'test-llm',apiKey:'synthetic-rag-key',jsonMode:true,stream:false,thinkingMode:'off'});
  await api('/api/v1/knowledge',{action:'configure',enabled:true});await api('/api/v1/knowledge',{action:'test'});
  const synced=await api('/api/v1/knowledge',{action:'sync-templates'});assert.equal(synced.documents,9);const countBefore=embeddings;await api('/api/v1/knowledge',{action:'sync-templates'});assert.equal(embeddings,countBefore);
@@ -66,7 +66,7 @@ try{
  assert.equal(task.status,'awaiting_confirmation');assert.equal(task.result.letters[0].retrieval.status,'used');assert.ok(task.result.letters[0].retrieval.sources.length);assert.equal(generations,1);
  assert.equal((await database.query('SELECT payload FROM tx_tasks WHERE id=$1',[task.id])).rows[0].payload.result.letters[0].retrieval.status,'used');
  await stop();await start();assert.equal((await api('/api/v1/projects')).records[0].workingCopies.A.input.project.overview,'修改后仍保留的工程概况');assert.equal((await api('/api/v1/tasks/'+task.id,{action:'status'})).result.letters[0].retrieval.status,'used');assert.ok((await api('/api/v1/knowledge')).documents.length>=11);
- await api('/api/v1/projects',{action:'reset',key,expectedRevision:2});assert.equal((await api('/api/v1/projects')).records[0].hidden,true);assert.equal((await api('/api/v1/tasks')).tasks.length,1);
+ await api('/api/v1/projects',{action:'reset',key,expectedRevision:2,expectedGeneration:saved.generation});assert.equal((await api('/api/v1/projects')).records[0].hidden,true);assert.equal((await api('/api/v1/tasks')).tasks.length,1);
  const records=(await database.query('SELECT payload::text FROM tx_tasks')).rows.map(r=>r.payload).join('');assert.ok(!records.includes('synthetic-rag-key'));
  const embeddingEnv={EMBEDDING_BASE_URL:'http://127.0.0.1:4341/internal/v1/embeddings',EMBEDDING_MODEL:'bge-m3',EMBEDDING_API_KEY:'synthetic-internal-key'};
  await stop();await start(embeddingEnv);

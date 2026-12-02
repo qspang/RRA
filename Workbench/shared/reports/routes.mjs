@@ -4,10 +4,9 @@ const groups = {...Object.fromEntries(Object.entries(reportPages).map(([id,page]
 const chapters = {...Object.fromEntries(Object.entries(reportPages).map(([id,page])=>[id,page.chapters])), assembly:'三个智能体合册'};
 const stages = {queued:'排队中',running:'生成中',loading:'读取地图',extracting_facts:'核查地物与区划',generating_figures:'绘制路径图',writing:'撰写路径描述',rendering:'排版',running_agents:'生成章节',quality_review:'审阅成稿',reviewing_reports:'审阅成稿',completed:'生成完成',review_required:'待复核',failed:'生成失败',interrupted:'服务中断',cancelled:'已取消',cancelling:'取消中'};
 const shared = !!document.body.dataset.workspaceAccount;
-let project = JSON.parse(document.body.dataset.workspaceProject || '{}');
 let generation = 0;
 function scoped(storage) {
-  const prefix = () => shared ? JSON.stringify([document.body.dataset.workspaceAccount,project.id,project.version])+':' : '';
+  const prefix = () => shared ? JSON.stringify([document.body.dataset.workspaceAccount])+':' : '';
   return {getItem:k=>storage.getItem(prefix()+k),setItem:(k,v)=>storage.setItem(prefix()+k,v),removeItem:k=>storage.removeItem(prefix()+k)};
 }
 const localStorage=scoped(window.localStorage), sessionStorage=scoped(window.sessionStorage);
@@ -32,6 +31,11 @@ async function request(url,options) {
 }
 function form() {
   const dialog=document.querySelector('#route-import');
+  const projectSelect=dialog.querySelector('[name=letterProject]');
+  if(projectSelect){
+    const catalog=JSON.parse(document.body.dataset.letterProjects||'[]');
+    projectSelect.replaceChildren(new Option('暂不关联',''),...catalog.map(({id,name,version})=>new Option(name+' · '+id+' · '+version,JSON.stringify([id,version]))));
+  }
   dialog.querySelector('form').reset();
   dialog.querySelector('[role=alert]').textContent='';
   dialog.showModal();
@@ -177,11 +181,11 @@ function draw(){
   const regenerate=main.querySelector('#rd-regenerate');
   if(regenerate)regenerate.onclick=async()=>{
     if(!window.confirm('将使用原南北方案和地图，以当前服务的模型配置创建新任务，重新生成报告并消耗 Token。继续？'))return;
-    const sourceId=selected,sourceProject=project;
+    const sourceId=selected;
     regenerate.disabled=true;
     try{
       const result=await request('/api/kml-jobs/'+sourceId+'/retry',{method:'POST'});
-      if(sourceProject===project&&sourceId===selected)enterTask(result.id);
+      if(sourceId===selected)enterTask(result.id);
     }catch(e){error=e.message;draw();}finally{regenerate.disabled=false;}
   };
   const cancel=document.querySelector('#rd-cancel');if(cancel)cancel.onclick=async()=>{try{await request('/api/reports/'+selected+'/cancel',{method:'POST'});refresh();}catch(e){error=e.message;draw();}};
@@ -193,14 +197,6 @@ async function refresh(){
   try {
     const result=await request('/api/kml-jobs/'+selected);
     if(version!==seq)return;
-    if(shared && ((result.project_id||'')!==(project.id||'') || (result.project_version||'')!==(project.version||''))){
-      ids=ids.filter(id=>id!==selected);
-      localStorage.setItem(slot,JSON.stringify(ids));sessionStorage.removeItem('rd-active');
-      requested=null;selected=null;job=null;error='';listLoaded=true;
-      listError='此报告属于其他工程或版本。请进入协议征询函，在工程管理中切换，或刷新当前工程的任务列表。';
-      history.replaceState(history.state,'',taskUrl(null,section()));
-      draw();return;
-    }
     job=result;error='';sessionStorage.setItem('rd-active',selected);
     const entry=jobs.get(selected);
     jobs.set(selected,{...entry,id:selected,title:job.title,status:job.status,created_at:job.created_at||entry?.created_at||''});
@@ -210,17 +206,20 @@ async function refresh(){
 }
 const dialog=document.createElement('dialog');
 dialog.id='route-import';dialog.className='modal';
-dialog.innerHTML='<form><div class="modal-head"><h2>导入南北方案</h2></div><div class="modal-body"><p>选择同一工程起终点的两条 KML 线路。提交后将生成路径描述、方案比选和合规分析。</p>'+['upper','lower'].map((id,i)=>'<label class="field"><span>'+(i?'南方案':'北方案')+'路径</span><input type="file" required name="'+id+'" accept=".kml"></label>').join('')+'<small>每个文件限一条连续路线，最大 2 MB。使用当前服务配置的 GIS 地图，需覆盖两条线路。</small><p role="alert"></p></div><div class="modal-footer"><button type="button" id="rd-close">关闭</button><button type="submit" class="primary">导入并生成报告</button></div></form>';
+dialog.innerHTML='<form><div class="modal-head"><h2>导入南北方案</h2></div><div class="modal-body"><p>选择同一工程起终点的两条 KML 线路。提交后将生成路径描述、方案比选和合规分析。</p>'+(shared?'<label class="field"><span>关联征询函工程（可选）</span><select name="letterProject"></select></label>':'')+['upper','lower'].map((id,i)=>'<label class="field"><span>'+(i?'南方案':'北方案')+'路径</span><input type="file" required name="'+id+'" accept=".kml"></label>').join('')+'<small>每个文件限一条连续路线，最大 2 MB。使用当前服务配置的 GIS 地图，需覆盖两条线路。</small><p role="alert"></p></div><div class="modal-footer"><button type="button" id="rd-close">关闭</button><button type="submit" class="primary">导入并生成报告</button></div></form>';
 document.body.append(dialog);
 dialog.querySelector('#rd-close').onclick=()=>dialog.close();
 dialog.querySelector('form').onsubmit=async e=>{
   e.preventDefault();const button=dialog.querySelector('[type=submit]');button.disabled=true;
-  const submittedProject=project;
   try {
     const files=new FormData(e.target);
-    if(project.id){files.set('projectId',project.id);files.set('projectVersion',project.version);}
+    const linked=files.get('letterProject');
+    files.delete('letterProject');
+    if(linked){
+      const [id,version]=JSON.parse(linked);
+      files.set('projectId',id);files.set('projectVersion',version);
+    }
     const data=await request('/api/kml-jobs',{method:'POST',body:files});
-    if(project!==submittedProject)return;
     ids=[data.id,...ids].slice(0,30);localStorage.setItem(slot,JSON.stringify(ids));dialog.close();enterTask(data.id);
   }catch(err){dialog.querySelector('[role=alert]').textContent=err.message;}finally{button.disabled=false;}
 };
@@ -234,8 +233,7 @@ document.addEventListener('rd-revision-change',e=>{if(e.detail===selected)refres
 async function restore(){
   const current=++generation;
   try{
-    const query=shared?'?'+new URLSearchParams({projectId:project.id||'',projectVersion:project.version||''}):'';
-    const result=await request('/api/kml-jobs/recent'+query);
+    const result=await request('/api/kml-jobs/recent');
     if(current!==generation)return;
     listError='';jobs=new Map((result.jobs||[]).map(item=>[item.id,item]));
     ids=result.ids;localStorage.setItem(slot,JSON.stringify(ids));
@@ -247,13 +245,3 @@ async function restore(){
   draw();refresh();
 }
 restore();
-
-document.addEventListener('workspace-project',event=>{
-  project=event.detail;
-  if(dialog.open)dialog.close();
-  clearTimeout(timer);
-  ++seq;
-  ids=[];jobs.clear();job=null;requested=null;selected=null;error='';listLoaded=false;
-  history.replaceState(history.state,'',taskUrl(null,section()));
-  restore();
-});

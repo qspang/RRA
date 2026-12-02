@@ -3,7 +3,7 @@ import {knowledgePanel,loadKnowledgePanel} from './knowledge-ui.mjs';
 import {createDatabaseSync,projectRecords} from '../shared/projects/database-sync.mjs';
 import {createAgentSample,shouldShowAgentSample,runAgentSample} from './agent-sample-state.mjs';
 import {readLettersDocument} from '../../ConsultationLetters/dist/letter-input-document.mjs';
-import {projectKey,rememberProject,initialProjectCatalog,projectLabel,newProjectInput,editProjectFields,archiveProject} from '../shared/projects/project-catalog.mjs';
+import {projectKey,rememberProject,initialProjectCatalog,projectLabel,newProjectInput,editProjectFields} from '../shared/projects/project-catalog.mjs';
 import {emptyWorkspace,initialWorkspace,currentProjectInput} from '../shared/projects/workspace-state.mjs';
 import {openReportModelSettings} from './report-model-settings.mjs';
 import {openModelSettings} from './model-settings.mjs';
@@ -23,7 +23,7 @@ const canManageSettings=!currentAccount||currentAccount.role==='admin';
 let stored;try{stored=JSON.parse(localStorage.getItem('tx-studio-v3')||'null')}catch{}
 let context=initialWorkspace(stored,localStorage),tasks=stored?.tasks||[],config=authRequired?RUNTIME_CONFIG:stored?.config||RUNTIME_CONFIG,projectImported=!!context.project.id;
 const drafts=new Map();
-let projects=initialProjectCatalog(stored,context),deletedProjects=Array.isArray(stored?.deletedProjects)?stored.deletedProjects:[];
+let projects=initialProjectCatalog(stored,context);
 const pageNames={overview:'项目总览',...navigation,rules:'知识与规则',api:'服务与接口'};
 function currentPage(){const name=location.hash.slice(1);return Object.hasOwn(pageNames,name)?name:(authRequired?'overview':'comparison')}
 let page=currentPage(),routeId=context.routes[0]?.id||'',selected=context.routes.map(r=>r.id),weights=stored?.weights||{economy:50,ecology:30,construction:20},issueId=context.issues[0]?.id,issueTab='all',chapter=1,letterIndex=0,busy=false,zoom=1;
@@ -32,7 +32,7 @@ const agentSample=createAgentSample();
 function usesAgentSample(type=page){return config.mode==='demo' && shouldShowAgentSample(context,type)}
 function agentView(type=page){return usesAgentSample(type)?agentSample:{context,routeId,selected,weights,issueId,tasks}}
 function findTask(id){return tasks.find(t=>t.id===id)||agentSample.tasks.find(t=>t.id===id)}
-function persist(){try{projects=rememberProject(projects,context,routeId,selected);localStorage.setItem('tx-studio-v3',JSON.stringify({context,tasks:tasks.slice(0,80),config,weights,projectImported,projects,deletedProjects,routeId,selected}));queueWorkspace();return true}catch{toast('浏览器存储空间不足，当前结果请及时导出');return false}}
+function persist(){try{projects=rememberProject(projects,context,routeId,selected);localStorage.setItem('tx-studio-v3',JSON.stringify({context,tasks:tasks.slice(0,80),config,weights,projectImported,projects,routeId,selected}));queueWorkspace();return true}catch{toast('浏览器存储空间不足，当前结果请及时导出');return false}}
 function toast(t){$('#toast').textContent=t;$('#toast').classList.add('show');clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>$('#toast').classList.remove('show'),4200)}
 function latest(type=page){const {context,routeId,selected,weights,tasks}=agentView(type);return tasks.find(t=>t.schemaVersion!=='rra-v1'&&t.agentType===type&&t.projectId===context.project.id&&t.projectVersion===context.project.version&&(type==='comparison'?JSON.stringify([...t.routeIds].sort())===JSON.stringify([...selected].sort())&&JSON.stringify(t.result?.weights)===JSON.stringify(weights):t.routeIds.includes(routeId)))}
 function statusTag(t){return t?.status==='cancelled'?'<span class="tag gray">已取消</span>':t?.status==='simulation_completed'?'<span class="tag">模拟流程已完成</span>':t?.status==='confirmed'?'<span class="tag">人工已确认</span>':t?.status==='running'?'<span class="tag blue">生成中</span>':t?.status==='failed'?'<span class="tag amber">生成失败</span>':t?'<span class="tag amber">待人工确认</span>':'<span class="tag gray">尚未生成</span>'}
@@ -65,16 +65,24 @@ function comparison(){return reportPages.comparison.renderSample({agentView,rank
 function compliance(){return reportPages.compliance.renderSample({agentView,latest,issueTab,pageHead,runButton,projectBar,metric,mapPanel,esc,icon});}
 function description(){return reportPages.description.renderSample({agentView,latest,chapter,pageHead,runButton,projectBar,icon,esc,statusTag,drafts,flowPanel});}
 function letters(){return renderLetters({context,routeId,tasks,config,modal,toast,render,download,importLetters:importLettersInput,clearProject:clearCurrentProject,updateProject:updateProjectInput,queueWorkspace,saveWorkspace,projectBar:projectBar(),renderProjectBar:projectBar,saveTask:t=>{tasks=tasks.filter(x=>x.id!==t.id);tasks.unshift(t);persist()}})}
+function unselectProject(){
+ context=emptyWorkspace();projectImported=false;routeId='';selected=[];issueId=undefined;letterIndex=0;drafts.clear();
+}
 async function clearCurrentProject(){
- await databaseSync?.reset(projectKey(context));
- projects=projects.filter(entry=>entry.key!==projectKey(context));
- const next=emptyWorkspace();
- localStorage.setItem('tx-studio-v3',JSON.stringify({context:next,tasks:tasks.slice(0,80),config,weights,projects,deletedProjects,projectImported:false,routeId:'',selected:[]}));
- context=next;projectImported=false;routeId='';selected=[];issueId=undefined;drafts.clear();
+ const key=projectKey(context);
+ await databaseSync?.reset(key);
+ projects=projects.filter(entry=>entry.key!==key);
+ unselectProject();
+ persist();
 }
 async function importLettersInput(input,{selectedIds,createOnly=false}={}){
  if(createOnly)assertNewProject(input);
  const next=letterContext(input);validateContext(next);
+ if(createOnly&&databaseSync?.enabled){
+  // A reused project key must not pick up earlier drafts, including tasks created in another session.
+  const remote=await request('/api/v1/tasks?'+new URLSearchParams({projectId:input.project.id,version:input.project.version}));
+  tasks=[...tasks.filter(t=>t.projectId!==input.project.id||t.projectVersion!==input.project.version),...remote.tasks];
+ }
  if(!persist())throw new Error('当前工程保存失败，请释放浏览器存储空间后重试');
  const storageKey='tx-letters-v2-'+input.project.id+'-'+input.project.version+'-'+input.route.id;
  localStorage.setItem(storageKey,JSON.stringify({input,selected:selectedIds??input.agreements.filter(a=>a.status!=='已完成').slice(0,30).map(a=>a.id),historyTaskIds:tasks.filter(t=>t.schemaVersion==='letters-v2'&&t.projectId===input.project.id&&t.projectVersion===input.project.version&&t.routeIds.includes(input.route.id)).map(t=>t.id),importToken:crypto.randomUUID()}));
@@ -90,7 +98,6 @@ function switchProject(key){
 function assertNewProject(input){
  const key=projectKey(input);
  if(projects.some(entry=>entry.key===key))throw new Error('该工程已存在，可在工程管理列表中编辑');
- if(deletedProjects.some(entry=>entry.key===key))throw new Error('该编号和版本已使用，请更换工程编号或版本');
 }
 function updateProjectInput(input){
  Object.assign(context.project,input.project);
@@ -113,32 +120,28 @@ function projectListModal(){
   </li>`;
  }).join('');
  const routes=context.routes.length>1?`<label class="project-route-field"><span>当前路径</span><select id="route-select" aria-label="当前路径">${context.routes.map(r=>`<option value="${esc(r.id)}" ${r.id===routeId?'selected':''}>${esc(r.name)}</option>`).join('')}</select></label>`:'';
- modal('工程管理',`<div class="project-list-toolbar"><h3>工程列表</h3><button type="button" class="primary" data-action="new-project">${icon('file')}新建工程</button></div>
+ const clearSelection=context.project.id?'<button type="button" data-action="unselect-project">取消选择</button>':'';
+ modal('工程管理',`<div class="project-list-toolbar"><h3>工程列表</h3><div class="actions">${clearSelection}<button type="button" class="primary" data-action="new-project">${icon('file')}新建工程</button></div></div>
   ${rows?`<ul class="project-list" aria-label="工程列表">${rows}</ul>`:'<p class="project-list-empty">暂无工程</p>'}${routes}`, '',true);
 }
 function deleteProjectModal(key){
  const entry=projects.find(item=>item.key===key);
  if(!entry||projectIsRunning(entry.context.project))return;
  const {name,id,version}=entry.context.project;
- modal('删除工程',`<p>确认删除以下工程？</p><div class="project-delete-target"><strong>${esc(name)}</strong><small>${esc(id)} · ${esc(version)}</small></div><div id="modal-error" class="error-msg" role="alert"></div>`,
+ modal('删除工程',`<p>确认从数据库删除以下工程及其工作资料？删除后可使用原编号和版本重新导入。</p><div class="project-delete-target"><strong>${esc(name)}</strong><small>${esc(id)} · ${esc(version)}</small></div><div id="modal-error" class="error-msg" role="alert"></div>`,
   '<button data-action="manage-projects">取消</button><button id="delete-project-submit" class="project-delete-button">确认删除</button>');
  const submit=$('#delete-project-submit'),error=$('#modal-error');
  submit.onclick=async()=>{try{
   if(projectIsRunning(entry.context.project))throw new Error('该工程仍有任务运行，请结束后再删除');
   submit.disabled=true;
-  if(projects.some(item=>item.key===key)){
-   if(!persist())throw new Error('工程资料保存失败');
-   const prior={projects,deletedProjects,context,routeId,selected,projectImported,issueId};
-   ({projects,deletedProjects}=archiveProject(projects,deletedProjects,key));
-   if(key===projectKey(context)){
-    context=emptyWorkspace();routeId='';selected=[];projectImported=false;issueId=undefined;
-   }
-   if(!persist()){
-    ({projects,deletedProjects,context,routeId,selected,projectImported,issueId}=prior);
-    throw new Error('删除未保存，请释放浏览器存储空间后重试');
-   }
+  if(config.mode!=='demo'){
+   if(!databaseSync?.enabled)throw new Error('工程数据库尚未加载，请刷新后重试');
+   await databaseSync.remove(key);
   }
-  await saveWorkspace();
+  projects=projects.filter(item=>item.key!==key);
+  for(const route of entry.context.routes)localStorage.removeItem('tx-letters-v2-'+id+'-'+version+'-'+route.id);
+  if(key===projectKey(context))unselectProject();
+  persist();
   render();if($('#dialog').open&&$('#dialog').contains(submit))projectListModal();
   toast('工程已删除');
  }catch(e){error.textContent=e.message;submit.disabled=false}};
@@ -191,7 +194,7 @@ function editListedProject(key){
   const current=projects.find(item=>item.key===key);
   if(!current)throw new Error('工程已移除，请返回列表');
   if(projectIsRunning(current.context.project))throw new Error('该工程仍有任务运行，请结束后再编辑');
-  const {workingCopies}=projectRecords([current],[],localStorage)[0];
+  const {workingCopies}=projectRecords([current],localStorage)[0];
   workingCopies[current.routeId]??={input:currentProjectInput(current.context,current.routeId,localStorage),selected:null};
   const updated=editProjectFields(current,workingCopies,fields);
   const changes=Object.entries(updated.workingCopies).map(([route,copy])=>{
@@ -257,12 +260,7 @@ function apiPage(){
   `<section class="panel table-panel"><div class="table-wrap"><table><thead><tr><th>服务</th><th>内容</th><th>查看响应</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
 }
 function render(){
- const project = {id:context.project.id || '',version:context.project.version || ''};
- const key = JSON.stringify(project);
- if (document.body.dataset.workspaceProject !== key) {
-  document.body.dataset.workspaceProject = key;
-  document.dispatchEvent(new CustomEvent('workspace-project',{detail:project}));
- }
+ document.body.dataset.letterProjects=JSON.stringify(projects.map(({context:{project:{id,name,version}}})=>({id,name,version})));
  if(page==='letters')preserveLettersMenu(renderPage);else renderPage();
 
 }
@@ -327,6 +325,7 @@ const actions={
  'rra-open':b=>{const task=findTask(b.dataset.id);if(task)go(task.agentType);},
  'manage-projects':projectListModal,'new-project':()=>newProjectModal(true),
  'select-project':b=>{if(switchProject(b.dataset.key)){$('#dialog').close();$('[data-action="manage-projects"]')?.focus();}},
+ 'unselect-project':()=>{if(!persist())return;unselectProject();persist();$('#dialog').close();render();},
  'edit-listed-project':b=>editListedProject(b.dataset.key),'delete-listed-project':b=>deleteProjectModal(b.dataset.key),
  'new-project-json':()=>engineeringImportModal({newProject:true}),'new-project-excel':()=>{go('letters');handleLetters({dataset:{op:'import-table',createProject:'true'}})},'edit-project-input':async()=>{go('letters');await handleLetters({dataset:{op:'real-view'}});await handleLetters({dataset:{op:'input'}})},'import-letter-excel':()=>{go('letters');handleLetters({dataset:{op:'import-table'}})},settings:toggleSettingsMenu,'report-model-settings':()=>openReportModelSettings({modal,toast}),'model-settings':()=>openModelSettings({config,modal,toast}),nav:b=>go(b.dataset.page),close:()=>$('#dialog').close(),menu:()=>$('.sidebar').classList.toggle('open'),run:b=>run(b.dataset.type),service:serviceModal,project:projectModal,
  'zoom-in':()=>{zoom=Math.min(zoom+.2,2);render()},'zoom-out':()=>{zoom=Math.max(zoom-.2,1);render()},'zoom-reset':()=>{zoom=1;render()},'map-issue':()=>{if(usesAgentSample())agentSample.issueId=agentSample.context.issues[0]?.id;else issueId=context.issues[0]?.id;go('compliance')},'issue-tab':b=>{issueTab=b.dataset.tab;render()},issue:b=>{if(usesAgentSample())agentSample.issueId=b.dataset.id;else issueId=b.dataset.id;render()},chapter:b=>{chapter=+b.dataset.index;render()},letter:b=>{letterIndex=+b.dataset.index;render()},confirm:b=>confirmModal(findTask(b.dataset.id)),
@@ -348,19 +347,20 @@ document.addEventListener('change',e=>{if(e.target.matches('.route-checkbox')){c
 document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('g[data-action]')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}))}});
 window.addEventListener('hashchange',()=>{const p=currentPage();if(p!==page){page=p;render()}});
 let databaseSync;
-function queueWorkspace(){if(config.mode!=='demo')databaseSync?.enqueue(projectRecords(rememberProject(projects,context,routeId,selected),deletedProjects,localStorage));}
+function queueWorkspace(){if(config.mode!=='demo')databaseSync?.enqueue(projectRecords(rememberProject(projects,context,routeId,selected),localStorage));}
 async function saveWorkspace(){queueWorkspace();await databaseSync?.flush();}
 async function loadDatabaseWorkspace(){
  if(config.mode==='demo')return;
  try{
   databaseSync=createDatabaseSync({request,storage:localStorage,onError:error=>toast(error.message)});
-  const activeKey=projectKey(context),records=await databaseSync.load(projectRecords(projects,deletedProjects,localStorage));
+  const records=await databaseSync.load(projectRecords(projects,localStorage));
   if(!records)return;
-  projects=records.filter(r=>!r.hidden&&!r.deleted).map(r=>r.entry);deletedProjects=records.filter(r=>!r.hidden&&r.deleted).map(r=>r.entry);
-  for(const record of records.filter(r=>!r.hidden))for(const [id,state] of Object.entries(record.workingCopies||{}))localStorage.setItem('tx-letters-v2-'+record.entry.context.project.id+'-'+record.entry.context.project.version+'-'+id,JSON.stringify({...state,importToken:crypto.randomUUID()}));
+  const activeKey=projectKey(context);
+  projects=records.filter(r=>!r.hidden&&!r.deleted).map(r=>r.entry);
+  for(const record of records.filter(r=>!r.hidden&&!r.deleted))for(const [id,state] of Object.entries(record.workingCopies||{}))localStorage.setItem('tx-letters-v2-'+record.entry.context.project.id+'-'+record.entry.context.project.version+'-'+id,JSON.stringify({...state,importToken:crypto.randomUUID()}));
   const activeProject=projects.find(p=>p.key===activeKey);
   if(activeProject){context=clone(activeProject.context);routeId=activeProject.routeId;selected=activeProject.selected;projectImported=true;}
-  else if(context.project.id){context=emptyWorkspace();routeId='';selected=[];projectImported=false;}
+  else if(context.project.id)unselectProject();
   const remote=await request('/api/v1/tasks');tasks=remote.tasks;persist();render();
  }catch(error){toast('数据库资料未加载：'+error.message+'。当前输入仍保留在浏览器中');}
 }

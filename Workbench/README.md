@@ -25,7 +25,7 @@
 
 以调换比选页地图和指标摘要的位置为例，在 `modules/comparison/index.html` 移动 `{{map}}` 和 `{{preview}}`，保存后刷新 `/workbench/#comparison` 即可。标题和布局改 HTML，样式改同目录 CSS。调整表头时同步核对后端每行指标的字段顺序。
 
-三个报告页通过 `page.mjs` 导出的 `page` 对象接入。总台按 `modules/registry.mjs` 的路由标识选择页面，共用任务控制器取得当前工程的报告数据，再调用 `page.render(slots, job)`。HTML 中的 `{{reader}}`、`{{delivery}}`、`{{cards}}` 等插槽插入阅读器、合册和下载组件。新增页面交互可以在本页提供 `mount(main, job)`，在新渲染的元素上绑定事件。模型结果、用户输入等文本在放入模板插槽前需做 HTML 转义。函件页通过 `renderLetters` 和 `handleLetters` 接收工程、路径和工作台操作，沿用函件自己的任务流程。
+三个报告页通过 `page.mjs` 导出的 `page` 对象接入。总台按 `modules/registry.mjs` 的路由标识选择页面，共用任务控制器取得选定任务的报告数据，再调用 `page.render(slots, job)`。HTML 中的 `{{reader}}`、`{{delivery}}`、`{{cards}}` 等插槽插入阅读器、合册和下载组件。新增页面交互可以在本页提供 `mount(main, job)`，在新渲染的元素上绑定事件。模型结果、用户输入等文本在放入模板插槽前需做 HTML 转义。函件页通过 `renderLetters` 和 `handleLetters` 接收工程、路径和工作台操作，沿用函件自己的任务流程。
 
 ## 共用部分与业务数据
 

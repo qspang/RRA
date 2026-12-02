@@ -11,7 +11,7 @@ export async function importReportMatters(env,api,input,onApply){
   };
   const history=await request('/api/kml-jobs/recent?'+query);
   const jobs=history.jobs.filter(job=>job.has_report);
-  if(!jobs.length){env.toast('当前工程版本暂无已生成报告，请先在路径报告页导入南北方案。');return;}
+  if(!jobs.length){env.toast('当前工程版本暂无已生成报告。请在路径报告页导入南北方案时，选择关联此工程版本。');return;}
   env.modal('从路径报告导入征询事项',
     '<p>选择当前工程的报告和一个方案，按 GIS 事件准备征询事项。</p><label class="field"><span>报告任务</span><select id="gis-job">'+
     jobs.map(j=>'<option value="'+esc(j.id)+'">'+esc(j.title)+' · '+esc(j.created_at)+'</option>').join('')+

@@ -4,6 +4,14 @@ import {splitKnowledge,textHash,vectorLiteral,knowledgeQuery,comparisonReference
 import {LETTER_TEMPLATES} from '../dist/letters-core.mjs';
 
 const defaults={enabled:false,model:'text-embedding-v4',dimensions:1024,topK:4,minScore:0.3};
+// Hold out the complete Dapu archive, including files whose project is only identified in their source or text.
+const dapuPattern='大[[:space:]　]*埔|dapu';
+const visibleKnowledge=parameter=>`NOT (
+ concat_ws(' ',d.title,d.project_id,d.metadata->>'name',d.metadata->>'originalName',d.metadata->>'source',d.metadata->>'sources') ~* ${parameter}
+ OR EXISTS (SELECT 1 FROM tx_document_files f WHERE f.document_id=d.id AND f.name ~* ${parameter})
+ OR EXISTS (SELECT 1 FROM tx_document_text t WHERE t.document_id=d.id AND concat_ws(' ',t.content,t.index_text) ~* ${parameter})
+ OR EXISTS (SELECT 1 FROM tx_chunks s WHERE s.document_id=d.id AND s.content ~* ${parameter})
+)`;
 function dedicatedEmbeddingConfig(){
  const base=process.env.EMBEDDING_BASE_URL?.trim();
  const model=process.env.EMBEDDING_MODEL?.trim();
@@ -55,8 +63,9 @@ export async function knowledgeStore(repository,modelStore){
    const pending=`SELECT c.id,c.document_id,c.content,c.embedding_model,c.dimensions
      FROM tx_chunks c JOIN tx_documents d ON d.id=c.document_id
      WHERE d.enabled AND COALESCE(d.metadata->>'direction','outgoing')='outgoing'
-       AND (c.embedding_model<>$1 OR c.dimensions<>$2) ORDER BY c.id`;
-   const rows=(await pool.query(pending,[target,dimensions])).rows;
+       AND (c.embedding_model<>$1 OR c.dimensions<>$2) AND ${visibleKnowledge('$3')} ORDER BY c.id`;
+   const params=[target,dimensions,dapuPattern];
+   const rows=(await pool.query(pending,params)).rows;
    const ids=[...new Set(rows.map(row=>row.document_id))];
    const result={model:dedicated.model,dimensions,documents:ids.length,chunks:rows.length,applied:false};
    if(!apply||!rows.length)return result;
@@ -65,7 +74,7 @@ export async function knowledgeStore(repository,modelStore){
    try{
     await connection.query('BEGIN');
     await connection.query(`LOCK TABLE tx_documents,tx_chunks IN SHARE ROW EXCLUSIVE MODE`);
-    const latest=(await connection.query(pending,[target,dimensions])).rows;
+    const latest=(await connection.query(pending,params)).rows;
     if(JSON.stringify(latest)!==JSON.stringify(rows))throw new Error('重建期间资料发生变更，请重新执行');
     for(let i=0;i<rows.length;i++)await connection.query('UPDATE tx_chunks SET embedding=$2::vector,embedding_model=$3,dimensions=$4 WHERE id=$1',[rows[i].id,vectorLiteral(vectors[i],dimensions),target,dimensions]);
     await connection.query("UPDATE tx_documents SET metadata=(metadata-'indexFingerprint')||$2::jsonb WHERE id=ANY($1::text[])",[ids,JSON.stringify({indexedAt:new Date().toISOString(),indexModel:dedicated.model})]);
@@ -73,9 +82,16 @@ export async function knowledgeStore(repository,modelStore){
     return {...result,applied:true};
    }catch(error){await connection.query('ROLLBACK');throw error;}finally{connection.release();}
   },
-  async list(){ready();const current=snapshot();const rows=(await pool.query('SELECT d.*,count(c.id)::int AS chunks, count(c.id) FILTER (WHERE c.embedding_model=$1 AND c.dimensions=$2)::int AS current_chunks FROM tx_documents d LEFT JOIN tx_chunks c ON c.document_id=d.id GROUP BY d.id ORDER BY d.created_at DESC',[signature(current),current.ragConfig.dimensions])).rows;return rows.map(publicDocument);},
-  async detail(id){ready();const row=(await pool.query('SELECT d.*,t.content,t.index_text FROM tx_documents d LEFT JOIN tx_document_text t ON t.document_id=d.id WHERE d.id=$1',[id])).rows[0];if(!row)throw new Error('资料不存在');return publicDocument(row);},
-  async original(id){ready();const row=(await pool.query('SELECT name,content FROM tx_document_files WHERE document_id=$1',[id])).rows[0];if(!row)throw new Error('该资料未保存原文件');return row;},
+  async list(){
+   ready();const current=snapshot();
+   const rows=(await pool.query(`SELECT d.*,count(c.id)::int AS chunks,
+    count(c.id) FILTER (WHERE c.embedding_model=$1 AND c.dimensions=$2)::int AS current_chunks
+    FROM tx_documents d LEFT JOIN tx_chunks c ON c.document_id=d.id
+    WHERE ${visibleKnowledge('$3')} GROUP BY d.id ORDER BY d.created_at DESC`,[signature(current),current.ragConfig.dimensions,dapuPattern])).rows;
+   return rows.map(publicDocument);
+  },
+  async detail(id){ready();const row=(await pool.query(`SELECT d.*,t.content,t.index_text FROM tx_documents d LEFT JOIN tx_document_text t ON t.document_id=d.id WHERE d.id=$1 AND ${visibleKnowledge('$2')}`,[id,dapuPattern])).rows[0];if(!row)throw new Error('资料不存在');return publicDocument(row);},
+  async original(id){ready();const row=(await pool.query(`SELECT f.name,f.content FROM tx_document_files f JOIN tx_documents d ON d.id=f.document_id WHERE d.id=$1 AND ${visibleKnowledge('$2')}`,[id,dapuPattern])).rows[0];if(!row)throw new Error('该资料未保存原文件');return row;},
   // Local archival is deliberately independent from external embedding calls.
   async archive({title,type='general',direction,text='',indexText='',original,metadata={}}){
    ready();if(!['outgoing','incoming','support'].includes(direction)||!LETTER_TEMPLATES.some(t=>t.id===type))throw new Error('函件类别无效');
@@ -140,17 +156,18 @@ export async function knowledgeStore(repository,modelStore){
   },
   async search({query,type='all',projectId='',projectVersion='',templateId='',templateVersion='',forDraft=false,round='',allowAlternatives=false},snapshot=this.snapshot()){
    ready();if(typeof query!=='string'||!query.trim()||query.length>4000)throw new Error('请输入4000字以内的检索内容');
-   const {ragConfig}=snapshot,params=[signature(snapshot),ragConfig.dimensions,type,projectId,projectVersion,templateId,templateVersion];
+   const {ragConfig}=snapshot,params=[signature(snapshot),ragConfig.dimensions,type,projectId,projectVersion,templateId,templateVersion,dapuPattern];
    const from='FROM tx_chunks c JOIN tx_documents d ON d.id=c.document_id';
    let candidateSource=from,filter="d.enabled AND c.embedding_model=$1 AND c.dimensions=$2 AND (d.consultation_type='all' OR $3='all' OR d.consultation_type=$3) AND (d.project_id='' OR (d.project_id=$4 AND d.project_version=$5)) AND (d.kind<>'template' OR $6='' OR (d.metadata->>'templateId'=$6 AND d.metadata->>'templateVersion'=$7))"+(forDraft?" AND COALESCE(d.metadata->>'direction','outgoing')='outgoing'":"");
+   filter+=' AND '+visibleKnowledge('$8');
    if(forDraft&&!(round==='revised'&&allowAlternatives===true)){
     params.push(comparisonReferencePattern,comparisonSourcePattern);
     candidateSource+=' LEFT JOIN tx_document_text t ON t.document_id=d.id';
     filter+=` AND NOT (
-      concat_ws(' ',d.title,d.metadata->>'originalName',d.metadata->>'source',d.metadata->>'sources',t.content,t.index_text) ~* $8
-      OR concat_ws(' ',d.title,d.metadata->>'originalName',d.metadata->>'source',d.metadata->>'sources') ~* $9
+      concat_ws(' ',d.title,d.metadata->>'originalName',d.metadata->>'source',d.metadata->>'sources',t.content,t.index_text) ~* $9
+      OR concat_ws(' ',d.title,d.metadata->>'originalName',d.metadata->>'source',d.metadata->>'sources') ~* $10
       OR (NULLIF(t.content,'') IS NULL AND NULLIF(t.index_text,'') IS NULL AND EXISTS (
-        SELECT 1 FROM tx_chunks sibling WHERE sibling.document_id=d.id AND sibling.content ~* $8
+        SELECT 1 FROM tx_chunks sibling WHERE sibling.document_id=d.id AND sibling.content ~* $9
       ))
     )`;
    }

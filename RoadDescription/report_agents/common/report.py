@@ -8,7 +8,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt
 
-from road_description.document import fonts, paragraph, picture, figure_grid, create_template, extract_logo, render_pdf, inspect_pdf
+from road_description.document import fonts, paragraph, picture, figure_grid, create_template, extract_logo, render_pdf, inspect_pdf, publication_properties
 from road_description.io import write_json
 from road_description.narrative import model_call, validate_selection,model_selection
 
@@ -83,7 +83,7 @@ def render_document(ctx, destination, blocks, title, page_start=17):
             logo = extract_logo(ctx.config['reference_pdf'], template.parent/'reference_header')
             create_template(template, ctx.config, logo)
     doc = Document(template)
-    doc.core_properties.title = title
+    publication_properties(doc,title,ctx.config.get('project_title') or title)
     for sec in doc.sections:
         page = sec._sectPr.find(qn('w:pgNumType'))
         if page is None:

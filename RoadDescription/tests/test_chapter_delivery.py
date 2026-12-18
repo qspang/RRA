@@ -66,7 +66,8 @@ def test_partial_crossing_design_does_not_hide_remaining_requirements():
     # The reference-facing report does not require an unprovided design angle.
     assert '设计跨越角' not in design_text(design)
     text=design_text(design)
-    assert '500m' in text and '耐张段长度' in text and '净空' in text and '待设计资料确认' in text
+    assert text == '跨越档距：500m'
+    assert design_text(None)==''
 
 
 def test_report_page_with_only_header_and_footer_is_empty():

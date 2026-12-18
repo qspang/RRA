@@ -293,11 +293,14 @@ def create_app(config_path,job_root, *, authenticated=True):
         return app.response_class(tail,mimetype='text/plain')
     @app.get('/api/reports/<jid>/files/<path:name>')
     def download(jid,name):
+        if name in ('路径描述.docx','路径描述.pdf'):
+            name='路径方案描述_联调样章'+Path(name).suffix
         root=manager.folder(jid)/'output';path=(root/name).resolve()
         if not path.is_relative_to(root) or path.suffix.lower() not in ('.docx','.pdf','.txt','.json','.csv','.png','.log','.jsonl'):abort(403)
         if not path.is_file():abort(404)
         inline_pdf = request.args.get('view') == '1' and path.suffix.lower() == '.pdf'
-        return send_file(path,as_attachment=not inline_pdf)
+        download_name = '路径描述'+path.suffix if path.stem == '路径方案描述_联调样章' else path.name
+        return send_file(path,as_attachment=not inline_pdf,download_name=download_name)
     @app.get('/coordinates')
     def coordinates():
         return (Path(__file__).parent/'service.html').read_text()

@@ -1,5 +1,4 @@
 import csv
-from pathlib import Path
 
 from shapely.geometry import LineString
 
@@ -11,15 +10,16 @@ from .profiles import crossing_profile
 from ..common.specialists import specialist
 from road_description.materials import approved_materials
 from road_description.presentation import reference_style
+from road_description.terminology import feature_label
 from .reference_scenes import render_scenes
 
 
 def crossing_conflict_note(item):
     if item.get('angle_status') != 'conflict':return None
-    return (f"需复核的具体冲突：{item['label']}（{item['event_id']}，K{item['start_m']/1000:.3f}）"
-            f"的独立GIS跨越角为{item['angle_deg']:.2f}°，低于当前系统规则阈值{item['minimum_angle_deg']:g}°。"
-            "该项尚未满足当前规则；需核实源线几何、适用规则与跨越设计，必要时调整路线后重算。"
-            "未据规划接口返回可行认定本项通过，也未将系统规则阈值冒充已确认的工程设计或审批结论。")
+    return (f"跨越角限制：{item['label']}（{item['event_id']}，K{item['start_m']/1000:.3f}）"
+            f"的图上跨越角为{item['angle_deg']:.2f}°，低于当前系统规则阈值{item['minimum_angle_deg']:g}°。"
+            "该项尚未满足当前规则。"
+            "该角度按现有线位量取，设计跨越角以跨越断面图为准。")
 
 
 def confirmed_designs(ctx, facts, crossings):
@@ -60,25 +60,63 @@ def design_missing(design):
 
 def design_text(design):
     data = design['input'] if design and design['status']=='confirmed_input' else {}
-    if not data:return '跨越方式、档距和净空等工程设计资料待补'
-    parts = [f'{title}：{data[key]}{unit}' for key,title,unit in DESIGN_FIELDS if data.get(key) is not None and data.get(key)!='']
-    missing = design_missing(design)
-    if missing:parts.append('、'.join(missing)+'待设计资料确认')
-    return '；'.join(parts)
+    return '；'.join(f'{title}：{data[key]}{unit}' for key,title,unit in DESIGN_FIELDS
+                    if data.get(key) is not None and data.get(key) != '')
+
+
+def demolition_blocks(screen, survey_data):
+    blocks = []
+    if screen['feature_count'] and screen['polygon_overlap_m2'] > 0:
+        blocks.append(prose(f"线路中心线两侧各{screen['screen_width_m']/2:g}m范围内，建筑物图斑面积合计约{screen['polygon_overlap_m2']:.1f}m²。"))
+    if survey_data['status']=='confirmed_input' and survey_data['records']:
+        rows = [[str(i),r['kind'],f"{r['quantity']:g}",'m²' if r['unit']=='m2' else r['unit']]
+                for i,r in enumerate(survey_data['records'],1)]
+        blocks.append(table('表3.4.9-1 沿线拆迁调查表',['序号','拆迁物名称','数量','单位'],rows,[1.5,6,5,3.5]))
+    else:
+        blocks.append(prose('沿线房屋拆迁范围根据导线与建筑物的安全距离及塔基用地界线确定，拆迁工程量以实地调查结果为准。'))
+    return blocks
+
+
+def agreement_blocks(letters, crossings, ecology):
+    # Only documented correspondence is an outcome. Keep the full ledger in the evidence.
+    records = [r for r in letters['records'] if r['status'] != 'pending']
+    topics = []
+    for words, topic in [(('公路','国道','省道','县道','乡道'),'公路'), (('铁路',),'铁路'),
+                         (('河流','河道',),'河道'), (('输电','电力线'),'电力线路')]:
+        if any(e['presentation_included'] and any(w in e['category'] for w in words) for e in crossings):
+            topics.append(topic)
+    scope = ['、'.join(topics)+'跨越'] if topics else []
+    if ecology:
+        scope.append('生态敏感区保护')
+    result = []
+    if scope:
+        result.append(prose('本工程涉及'+'及'.join(scope)+'等事项，具体要求以有关主管部门和产权单位的书面意见为准。'))
+    elif not records:
+        result.append(prose('线路走廊及沿线设施的保护要求以有关主管部门和产权单位的书面意见为准。'))
+    if records:
+        rows = [[r['region'],r['department'],r['status_label'],
+                 '；'.join(dict.fromkeys(x for x in (r['conditions'],r['reference']) if x))] for r in records]
+        cols=['行政区域','部门','函件及意见','条件及文号']
+        if not any(row[-1] for row in rows):
+            cols.pop()
+            for row in rows:row.pop()
+        result.append(table('表3.5-1 路径协议情况汇总表',cols,rows,
+                            [2.5,4,3.5,6] if len(cols)==4 else [4,7,5]))
+    return result
 
 
 def ecological_measure(record):
     if record['inside_length_m'] > .05:
         if record['rule']['cross_forbidden']:
-            return '与当前禁止通行规则存在空间冲突，需核实数据/运行规则并调整路径'
+            return '线路进入限制通行范围，与该处选线条件冲突。'
         if record['rule']['tower_forbidden']:
-            return '需核实跨越档距、塔位及禁立塔范围；一档跨越可行性待专项设计'
+            return '该范围内不得立塔，能否一档跨越取决于两侧塔位和跨越档距。'
         if record.get('located_tower_count',0):
-            return '已有定位塔位落入图示范围，建议优先研究塔位微调避让，核实塔基、便道及牵张场占地；不能避让的部分需结合专题明确措施和办理要求'
-        return '现有已定位塔位未落入图示范围，仍需核实逐塔定位是否完整；优先研究减少范围内施工占地，具体措施需专题确认'
+            return '已有定位塔位落入图示范围，宜调整塔位，塔基、便道及牵张场宜布置在保护范围外。'
+        return '现有已定位塔位均在图示范围外，施工临时用地宜避开保护范围。'
     if record['relation'] in ('边界接触','临近（仅接触边界）'):
-        return '核对边界精度及保护范围，不能按未穿越直接判定已满足全部要求'
-    return '现有边界下位于外侧；施工临时占地及保护范围仍待核查'
+        return '线路与图示边界接触，实际用地范围以塔位和施工布置为准。'
+    return '线路位于图示边界外，施工临时用地宜避开保护范围。'
 
 
 class RouteComplianceAgent:
@@ -131,13 +169,13 @@ class RouteComplianceAgent:
             design = next((d for d in designs if d['status']=='confirmed_input' and
                            abs(d['crossing_start_m']-crossing['start_m'])<.01 and
                            set(d['input']['source_uids']).intersection(crossing['source_uids'])), None)
-            item = dict(crossing, event_id=f'{sid}_CROSS_{index:03d}', design=design)
+            item = dict(crossing, label=feature_label(crossing['label']), category=feature_label(crossing['category']), event_id=f'{sid}_CROSS_{index:03d}', design=design)
             if fact.get('administrative_profile'):
                 from road_description.administration import area_at
                 item['admin_location'] = '、'.join(filter(None, (area_at(fact['administrative_profile'][level], crossing['start_m']) for level in ('county','town','village'))))
             item['presentation_included']=published_crossing(item)
             crossing_records.append(item)
-            rows.append([str(index),crossing['category'],crossing['label']+('（隧道段图示）' if crossing.get('tunnel_status')=='tunnel' else ''),
+            rows.append([str(index),item['category'],item['label']+('（隧道段图示）' if crossing.get('tunnel_status')=='tunnel' else ''),
                          f"K{crossing['start_m']/1000:.3f}",'1处'])
             checks.append({'topic':item['event_id']+'跨越角','status':crossing['angle_status'],
                            'angle_deg':crossing['angle_deg'],'minimum_angle_deg':crossing['minimum_angle_deg'],
@@ -148,15 +186,21 @@ class RouteComplianceAgent:
         if locations and not compact:
             blocks.append(table('主要跨越属地（按交点或相交起始里程）', ['线路里程','地物','县区、乡镇与村级图示位置'],
                 [[f"K{e['start_m']/1000:.3f}", e['label'], e['admin_location']] for e in locations], [3,6,7]))
-        if not rows:
-            rows = [['—','现有图层未检出主要跨越','—','—','仍需核查数据覆盖']]
+        main_rows=crossing_rows(crossing_records) if compact else rows
         if compact:
-            main_rows=crossing_rows(crossing_records)
-            blocks.append(table('表3.4.8-1 主要跨越一览表',['类别','被跨越物名称','所在地区'],main_rows or [['—','—','—']],[3,8,5]))
-        else:
-            blocks.append(prose(f"本方案根据现有地物资料识别{len(crossing_records)}个几何跨越事件，具体对象与位置如下。补充道路单列注明等级待核；双幅道路或匝道可能产生多个交点，工程跨越处数应结合档距和施工设计归并。图示交点不能代替最终跨越档距、塔位与施工设计。"))
+            if main_rows:
+                # Use the measured type when a feature has no proper name.
+                formatted = [[category if title=='—' else title, place] for category,title,place in main_rows]
+                if all(row[1]=='—' for row in formatted):
+                    blocks.append(prose('线路主要跨越'+'、'.join(dict.fromkeys(row[0] for row in formatted))+'。'))
+                else:
+                    blocks.append(table('表3.4.8-1 主要跨越一览表',['被跨越物','所在地区'],formatted,[9,7]))
+        elif rows:
+            blocks.append(prose('沿线主要跨越按线路走向列于下表。同一被跨越物在不同区段分别列示。'))
             blocks.append(table('表3.4.8-1 主要跨越一览表',
                                 ['序号','类别','被跨越物','路径里程','事件数'], rows, [1,3.5,6,3,2]))
+        if not main_rows:
+            blocks.append(prose('跨越工程的档距和净空按被跨越物的等级、设计标高及导线弧垂确定。'))
         for item in crossing_records:
             note=crossing_conflict_note(item)
             if note:issues.append(note)
@@ -173,13 +217,15 @@ class RouteComplianceAgent:
             blocks.extend(scene_blocks)
             for material in materials:
                 figures.append(material)
-                blocks.append({'type':'figure','path':material['path'],'caption':material['title']+'（已确认资料）'})
+                blocks.append({'type':'figure','path':material['path'],'caption':material['title']})
         else:
             for index, item in enumerate(crossing_records, 1):
                 if item.get('tunnel_status')=='tunnel':continue
-                minor=any(k in item['category'] for k in ('乡道','道路（补充')) and not item['design']
+                minor=('乡道' in item['category'] or item['category']=='道路') and not item['design']
                 if not minor:
-                    blocks.append(prose(f"（{index}）{item['label']}：交点位于路径K{item['start_m']/1000:.3f}附近。"+design_text(item['design'])+'。', item['source_uids']))
+                    detail = design_text(item['design'])
+                    location = f"（{index}）{item['label']}：跨越位置在K{item['start_m']/1000:.3f}附近。"
+                    blocks.append(prose(location+(detail+'。' if detail else ''),item['source_uids']))
                 if index <= max_figures:
                     x,y=item['xy']; radius=800
                     figure=draw_map(ctx.catalog,[fact],out/'figures'/f'crossing_{index:03d}.png',
@@ -200,18 +246,16 @@ class RouteComplianceAgent:
                     if material['event_id']==item['event_id']:
                         figures.append(material)
                         blocks.append({'type':'figure','path':material['path'],
-                                       'caption':f"图3.4.8-{index}资料 {material['title']}（已确认提供资料）"})
+                                       'caption':f"图3.4.8-{index}资料 {material['title']}"})
             if minor_figures:
-                blocks += [prose('一般道路及补充小路跨越位置集中列示如下，里程与上表对应。道路等级、通行与施工条件仍需核实。'),
+                blocks += [prose('一般道路及补充小路跨越位置集中列示如下，里程与上表对应。图中道路位置不代表施工车辆通行条件。'),
                            {'type':'figure_grid','images':minor_figures,'caption':'图3.4.8-道路索引 一般道路及补充小路跨越位置（影像/矢量图源见各图）'}]
             if len(crossing_records)>max_figures:
-                blocks.append(prose(f'共{len(crossing_records)}个跨越事件，正文绘制前{max_figures}处；其余事件均保留在跨越表及JSON中。'))
                 issues.append('3.4.8.1：配置限制导致部分跨越图未绘制，完整交付应取消max_crossing_figures限制')
         issues.append('3.4.8.1：跨越工程断面待补（杆塔、导地线弧垂、被跨物标高及净空）；DEM地形剖面不能替代')
         blocks.append(heading('3.4.8.2 停电方案'))
         if outage_source['verified'] and outage.get('text'):
             blocks.append(prose(outage['text']))
-            blocks.append(prose('依据已人工确认资料：'+Path(outage_source['source_file']).name+'。'))
         else:
             electrical=crossing_names([item for item in crossing_records if '输电' in item['category'] and item.get('name') and item['presentation_included']])
             if electrical:
@@ -221,36 +265,23 @@ class RouteComplianceAgent:
             issues.append('3.4.8.2：停电方案与调度依据待补')
 
         blocks.append(heading('3.4.9 沿线拆迁情况'))
-        screen=m['building_screen']
-        if screen['feature_count']:
-            blocks.append(prose(f"线路两侧共{screen['screen_width_m']:g}m范围内，建筑物图斑面积约{screen['polygon_overlap_m2']:.1f}m²。拆迁范围以实地调查和施工用地界线为准。"))
-        if demolition['status']=='confirmed_input':
-            demolition_rows=[[str(i),r['kind'],f"{r['quantity']:g}",r['unit']] for i,r in enumerate(demolition['records'],1)]
-            if not demolition_rows:
-                demolition_rows=[['—','人工确认记录为空','—','范围见调查来源']]
-            blocks.append(prose('下表按已人工确认的调查资料填写，来源：'+Path(demolition['evidence']['source_file']).name+'。'))
-        else:
-            demolition_rows=[[str(i),kind,'待调查',unit] for i,(kind,unit) in enumerate([('砖瓦屋/楼房','m²'),('棚','m²'),('坟墓','个'),('通信塔','座')],1)]
+        blocks.extend(demolition_blocks(m['building_screen'],demolition))
+        if not demolition['records']:
             issues.append('3.4.9：分类拆迁调查、建筑层数/用途及确认范围待补')
-        if demolition['status']!='confirmed_input':blocks.append(prose('尚无分项拆迁调查记录。'))
-        else:blocks.append(table('表3.4.9-1 沿线拆迁调查表',['序号','拆迁物名称','已确认数量','单位'],demolition_rows,[1.5,6,5,3.5]))
 
         blocks.append(heading('3.4.10 林木砍伐情况'))
         forests=[f for f in ctx.catalog.features if any(k in f['category'] for k in ('林地','林木','树种'))]
         forest_length=overlap_length(route,forests) if forests else None
-        if forest_length is None:
-            blocks.append(prose('林木砍伐范围按导线弧垂、树木自然生长高度及通道净空要求确定。'))
+        if forestry.get('forest_length_m') is not None:
+            blocks.append(prose(f"据林业调查，线路经过林区约{forestry['forest_length_m']/1000:.3f}km。"))
+        elif forest_length:
+            blocks.append(prose(f'按林地边界量算，线路经过林区约{forest_length/1000:.3f}km。'))
+        blocks.append(prose('林木砍伐范围按导线弧垂、树木自然生长高度及通道净空要求确定。'))
+        if forestry['status']=='confirmed_input' and forestry['records']:
+            forestry_rows=[[str(i),r['species'],f"{r['height_m']:g}",f"{r['felling_area_m2']:g}"] for i,r in enumerate(forestry['records'],1)]
+            blocks.append(table('表3.4.10-1 林木砍伐调查表',['序号','林木种类','自然生长高度/m','砍伐面积/m²'],forestry_rows,[1.5,4.5,5,5]))
         else:
-            blocks.append(prose(f'按现有林业图层测得路线相交长度约{forest_length/1000:.3f}km；该值不等于需要砍伐的通道长度。'))
-        if forestry['status']=='confirmed_input':
-            forestry_rows=[[str(i),r['species'],f"{r['height_m']:g}",f"{r['felling_area_m2']:g}"] for i,r in enumerate(forestry['records'],1)] or [['—','调查记录为空','—','—']]
-            if forestry.get('forest_length_m') is not None:
-                blocks.append(prose(f"按已确认调查资料，所经林区长度约{forestry['forest_length_m']/1000:.3f}km。"))
-            blocks.append(prose('林木统计来源：'+Path(forestry['evidence']['source_file']).name+'。'))
-        else:
-            forestry_rows=[['—','待调查','待调查','待专项设计确认']]
             issues.append('3.4.10：林业图层、树种树高、跨越净空及砍伐设计量待补')
-        if forestry['status']=='confirmed_input':blocks.append(table('表3.4.10-1 林木砍伐调查表',['序号','林木种类','自然生长高度/m','确认砍伐面积/m²'],forestry_rows,[1.5,4.5,5,5]))
         blocks.append(heading('3.4.11 对生态敏感点的影响及处理措施'))
         ecology_rows=[];ecology_context=[]
         for index,item in enumerate(m['ecology'],1):
@@ -289,23 +320,19 @@ class RouteComplianceAgent:
             figure.update(source_uids=[item['source_uid']],ecology_source_uid=item['source_uid'])
             figures.append(figure)
             blocks.append({'type':'figure','path':figure['path'],'caption':f"图3.4.11-{index} {item['label']}与本方案的空间关系（非施工占地范围）"})
-        if not compact:blocks.append(prose(f"另按现有基本农田图层测得线路相交长度约{m['farmland_length_m']:.1f}m。线路投影经过与塔基/临时用地占用是不同口径，需要塔位、施工占地及对应部门意见进一步核对。"))
+        if not compact:blocks.append(prose(f"另按现有基本农田图层测得线路相交长度约{m['farmland_length_m']:.1f}m。该长度仅表示线路经过的范围，塔基和临时用地面积按实际用地界线计。"))
         if ecology_opinion['status']=='confirmed_input':
-            blocks.append(prose('已确认生态专题意见：'+ecology_opinion['text']))
+            blocks.append(prose('生态保护措施如下。'+ecology_opinion['text']))
         else:
             issues.append('3.4.11：施工临时占地、保护范围完整性及正式措施/专题意见待核')
         blocks.append(heading('3.5 协议情况'))
-        agreement_rows=[[r['region'],str(i),r['department'],r['status_label'],r['conditions'] or r['reference'] or '—'] for i,r in enumerate(letters['records'],1)]
-        if agreement_rows:
-            blocks.append(table('表3.5-1 路径协议情况汇总表',['行政区域','编号','部门','协议办理情况','条件/文号'],agreement_rows,[2.3,1,3.8,3.7,5.2]))
-        else:
-            blocks.append(prose('本方案尚无已归档的部门复函。'))
+        blocks.extend(agreement_blocks(letters,crossing_records,m['ecology']))
         if letters['status']!='recorded_closed':
             issues.append('3.5：协议清单/复函尚未闭合（附条件意见不自动转为全部通过）')
 
         status='conflict_requires_review' if any(c['status']=='conflict' for c in checks) or letters['status']=='rejected' else 'pending_evidence'
         names=list(dict.fromkeys(e['label'] for e in m['ecology'] if e['inside_length_m']>.05))
-        summary=[f"{fact['name']}穿越"+'、'.join(names)+'。'] if names else [('线路临近'+'、'.join(dict.fromkeys(e['label'] for e in m['ecology']))+'。' if m['ecology'] else '现有资料未记录沿线生态敏感区。')]
+        summary=[f"{fact['name']}穿越"+'、'.join(names)+'。'] if names else [('线路临近'+'、'.join(dict.fromkeys(e['label'] for e in m['ecology']))+'。' if m['ecology'] else '塔基、施工便道及牵张场的布置宜避开生态敏感区。')]
         if m['ecological_redline_length_m']>.05:
             portions=m['ecological_redline_by_name_m']
             area=f"线路穿越生态保护红线共{m['ecological_redline_length_m']/1000:.3f}km"
@@ -328,5 +355,5 @@ class RouteComplianceAgent:
                 'crossings':crossing_records,'contacts':m['contacts'],'demolition':demolition,'forestry':forestry,
                 'outage':{'status':'confirmed_input' if outage_source['verified'] and outage.get('text') else 'pending','evidence':outage_source},
                 'redline':dict(all_redline_union_m=m['ecological_redline_length_m'],by_feature_name_union_m=m['ecological_redline_by_name_m']),
-                'ecology':m['ecology'],'ecology_context':ecology_context,'ecology_opinion':ecology_opinion,'building_screen':screen,'farmland_length_m':m['farmland_length_m'],
+                'ecology':m['ecology'],'ecology_context':ecology_context,'ecology_opinion':ecology_opinion,'building_screen':m['building_screen'],'farmland_length_m':m['farmland_length_m'],
                 'agreements':letters,'missing':issues,'model':model,'blocks':blocks,'figures':figures}

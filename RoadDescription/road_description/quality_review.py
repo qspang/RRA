@@ -39,6 +39,27 @@ def collect_documents(out):
     return documents
 
 
+def county_crossings(profile):
+    """Pair each contiguous county change with the local village on either side."""
+    from .administration import area_at
+    county = profile.get("county") or {}
+    village = profile.get("village") or {"runs": []}
+    runs = county.get("runs", [])
+    transitions = []
+    for left, right in zip(runs, runs[1:]):
+        if len(left["labels"]) != 1 or len(right["labels"]) != 1:
+            continue
+        at = right["start_m"]
+        if abs(left["end_m"]-at) > .01:
+            continue
+        a, b = (county["areas"][r["labels"][0]]["name"] for r in (left,right))
+        if a != b:
+            transitions.append(dict(station_m=at, from_county=a, to_county=b,
+                                    villages=list(dict.fromkeys(filter(None,
+                                        (area_at(village, at-.01), area_at(village, at+.01)))))))
+    return transitions
+
+
 def segment_evidence(scheme):
     from .administration import area_at
     levels = scheme.get('administrative_profile') or {}
@@ -182,6 +203,7 @@ def review_reports(config, out, retry_ids=None):
         # facts behind printed sections so 3–6 alternatives fit in context.
         from .presentation import published_crossing
         for item in evidence['schemes']:
+            item['county_crossings']=county_crossings(item.get('administrative_profile') or {})
             item['events']=[e for e in item['events'] if published_crossing(e) or e['relation']=='traverse']
             for turn in item['turns']:
                 turn.pop('excluded',None)
@@ -244,7 +266,8 @@ def review_reports(config, out, retry_ids=None):
         pdf_path=path.with_suffix('.pdf');pdf=pymupdf.open(pdf_path)
         actual_text='\n'.join(page.get_text() for page in pdf)
         checks.append({'check': document['id']+'_pdf_relation_terms',
-                       'passed': not internal_text(actual_text)})
+                       'passed': not internal_text(actual_text) and all(
+                           not internal_text(pdf.metadata.get(key) or '') for key in ('title','subject','keywords'))})
         record={'id':document['id'],'docx':str(path),'pdf':str(pdf_path),'pages':len(pdf),
                 'docx_sha256':file_hash(path),'pdf_sha256':file_hash(pdf_path),'tables':len(doc.tables)}
         documents.append(record)
@@ -264,17 +287,23 @@ def review_reports(config, out, retry_ids=None):
         if config.get('llm',{}).get('enabled'):
             text_limit = config.get('quality_review',{}).get('max_tokens',config['llm'].get('max_tokens',3000))
             jobs.append({'id':document['id']+'_text','kind':'text','config':dict(config['llm'],_purpose='review_text',max_tokens=text_limit),
-                'messages':[{'role':'system','content':'你是输电线路报告事实校对员。仅核对提供的证据和成稿，不补造业务事实。路径正文和合规仅展示推荐方案，比选表列全方案。篇末路径长度与直线距离取一位小数，曲折系数和比选长度取三位。首末位置依据endpoint_sites及行政区，经确认的start_terminal和end_terminal优先于地物名称。沿线高低点看design_profile.elevation的highest_place和lowest_samples，风冰区看weather_zones.layers和by_county，县区长度按counties取两位小数。terrain列出山谷，nearby_landmarks只支持在最近位置按side从地物一侧经过，不代表避让。physical_parallel仅支持对应起止区段大致平行。再次跨越按repeat_crossings的previous和current核对两处里程、村名与地物，同一处双幅路面的两条记录和隧道不另计。同一村可能多次进出，逐个跨越点按events.start_place和对应起始里程所在的行政区间判断，转角按turns.turn_place判断。side为实际线路位于地物的方位，只有shortcut支持描述绕行，转前、转后方位分别为approach_side、departure_side。continuation和nearby只支持按station_m在最近位置侧向经过，不能推断设计意图。正文不逐项列出里程、次数、隧道、并行线统计和内部规则提示。以线路实际进入的敏感区、穿越长度和各专项结论为准。红线总长度使用all_redline_union_m，分项用by_feature_name_union_m，湿地公园等名称未含红线字样的对象也可能属于红线。返回纯JSON：{"verdict":"pass或needs_review","issues":[{"severity":"blocking或minor","description":"具体矛盾及位置"}],"summary":"简述"}。自然语言内部引用只能用中文「」或不加引号，不能有未转义的英文双引号。只判断document_text中的实际陈述，evidence中的JSON键值不是成稿原文。校对报告是否如实记录风险，不负责批准路线；报告包含真实规则冲突不是报告写错。不要求披露内部规则、跨越角阈值或复核用语。客观写明穿越对象并非宣告合规。只有证据冲突、错误数值、冒称已批准才是blocking。无实质问题时issues必须为空数组，正确、一致、允许的取整不得列为问题。'},
+                'messages':[{'role':'system','content':'你是输电线路报告事实校对员。仅核对提供的证据和成稿，不补造业务事实。路径正文和合规仅展示推荐方案，比选表列全方案。篇末路径长度与直线距离取一位小数，曲折系数和比选长度取三位。首末位置依据endpoint_sites及行政区，经确认的start_terminal和end_terminal优先于地物名称。沿线高低点看design_profile.elevation的highest_place和lowest_samples，风冰区看weather_zones.layers和by_county，县区长度按counties取两位小数。terrain列出山谷，nearby_landmarks只支持在最近位置按side从地物一侧经过，不代表避让。physical_parallel仅支持对应起止区段大致平行。再次跨越按repeat_crossings的previous和current核对两处里程、村名与地物，同一处双幅路面的两条记录和隧道不另计。县界变更按county_crossings逐次判断，区分首次进入与后续两次跨界，不能跳过中间区段。同一村可能多次进出，逐个跨越点按events.start_place和对应起始里程所在的行政区间判断，转角按turns.turn_place判断。side为实际线路位于地物的方位，只有shortcut支持描述绕行，转前、转后方位分别为approach_side、departure_side。continuation和nearby只支持按station_m在最近位置侧向经过，不能推断设计意图。正文不逐项列出里程、次数、隧道、并行线统计和内部规则提示。以线路实际进入的敏感区、穿越长度和各专项结论为准。红线总长度使用all_redline_union_m，分项用by_feature_name_union_m，湿地公园等名称未含红线字样的对象也可能属于红线。返回纯JSON：{"verdict":"pass或needs_review","issues":[{"severity":"blocking或minor","description":"具体矛盾及位置"}],"summary":"简述"}。自然语言内部引用只能用中文「」或不加引号，不能有未转义的英文双引号。只判断document_text中的实际陈述，evidence中的JSON键值不是成稿原文。校对报告是否如实记录风险，不负责批准路线；报告包含真实规则冲突不是报告写错。不要求披露内部规则、跨越角阈值或复核用语。客观写明穿越对象并非宣告合规。证据冲突、错误数值、冒称已批准，以及成稿中明确出现的未完成、待做、人工复核、补资料指令或模板占位符均为blocking。正式写明计量依据、审批依据、反对意见或客观工程限制不属于占位。无实质问题时issues必须为空数组，正确、一致、允许的取整不得列为问题。'},
                             {'role':'user','content':__import__('json').dumps({'evidence':document_evidence(evidence,document['id']),'document_text':actual_text},ensure_ascii=False)}]})
         if config.get('quality_review',{}).get('vision') and config.get('vlm',{}).get('enabled'):
             for n,page in enumerate(pdf):
                 if count>=max_pages:break
                 count+=1
                 page_limit = config.get('quality_review',{}).get('max_tokens',config['vlm'].get('max_tokens',3000))
-                jobs.append({'id':document['id']+f'_page_{n+1:02d}','kind':'vision','config':dict(config['vlm'],_purpose='review_page',max_tokens=page_limit),
-                    'messages':[{'role':'system','content':'你只检查一张实际Word预览页面的可读性，不审核工程内容完整性。检查明显文字重叠、裁切、无法阅读、图题与图片挤压；只报告眼睛能看到的问题。GIS矢量图、留白、待核实文字、与别的报告不同的地名和页码都是允许的，不得要求卫星图/现场照片或复制其他报告的内容。返回JSON：{"verdict":"pass或needs_review","issues":[{"severity":"blocking或minor","description":"具体位置和可见问题"}],"summary":"简述"}。只有明显影响阅读的可见缺陷为blocking。裁切必须看到字形被页面边界或遮挡截断，不能根据语意猜测图题还应多几个字。同一章节分别列出各方案的同名表格是允许的，重复内容不属于视觉排版错误。'},
-                                {'role':'user','content':[{'type':'text','text':f"请只检查当前文档{document['id']}第{n+1}页是否排版可读。它是新路线的核查稿，目标为A4、宋体12pt正文、规范图题表头；参考PDF样式参数已由程序单独对照。不要评判缺照片或待补业务资料。只输出上述JSON对象。"},
-                                  {'type':'image_url','image_url':{'url':image_url(page.get_pixmap(matrix=pymupdf.Matrix(1.25,1.25)))}}]}]})
+                page_id=document['id']+f'_page_{n+1:02d}'
+                if retry_ids is not None and page_id not in retry_ids:
+                    # Keep all job IDs for validation, but do not rasterize unused pages.
+                    jobs.append({'id': page_id})
+                    continue
+                zoom = 2.5 if retry_ids is not None else 1.6
+                jobs.append({'id':page_id,'kind':'vision','config':dict(config['vlm'],_purpose='review_page',max_tokens=page_limit),
+                    'messages':[{'role':'system','content':'你只检查一张实际Word预览页面的可读性，不审核工程内容完整性。检查明显文字重叠、裁切、无法阅读、图题与图片挤压；只报告眼睛能看到的问题。检查图内注记、表格、页眉页脚和正文是否出现未完成、待做、资料催办、人工复核等编写提示或占位符。仅对清晰可辨认的此类字样逐字引用并指出位置。不得根据模糊字形猜测文字，地图中的地名和地物类别是正常注记。GIS矢量图、留白、与别的报告不同的地名和页码都是允许的，不得要求卫星图/现场照片或复制其他报告的内容。返回JSON：{"verdict":"pass或needs_review","issues":[{"severity":"blocking或minor","description":"具体位置和可见问题"}],"summary":"简述"}。明显影响阅读的可见缺陷和明确的内部工作提示为blocking，真实工程限制及审批条件不是缺陷。裁切必须看到字形被页面边界或遮挡截断，不能根据语意猜测图题还应多几个字。同一章节分别列出各方案的同名表格是允许的，重复内容不属于视觉排版错误。'},
+                                {'role':'user','content':[{'type':'text','text':f"请检查当前文档{document['id']}第{n+1}页的排版及可见编写提示。这是正式初步设计报告，目标为A4、宋体12pt正文、规范图题表头；参考PDF样式参数已由程序单独对照。不得根据照片数量推断工程资料完整性。只输出上述JSON对象。"},
+                                  {'type':'image_url','image_url':{'url':image_url(page.get_pixmap(matrix=pymupdf.Matrix(zoom,zoom)))}}]}]})
         pdf.close()
     ref.close()
     def execute(job):

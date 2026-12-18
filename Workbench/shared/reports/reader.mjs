@@ -102,7 +102,7 @@ export async function reader(host,jid,agent,routes){
     return parts.join('');
   }
   function theme(text){
-    if(/^需复核的具体冲突/.test(text))return '需复核事项';
+    if(/^需复核的具体冲突/.test(text))return '跨越条件限制';
     if(/^线路自|^按村级界/.test(text))return '沿线行政区划';
     if(/^线路部分区段/.test(text))return '并行区段';
     if(/方案线路长度约/.test(text))return '线路指标';
@@ -136,7 +136,7 @@ export async function reader(host,jid,agent,routes){
       }else{
         const group=[b],label=theme(b.text);
         while(blocks[i+1]?.type==='paragraph'&&blocks[i+2]?.type!=='table'&&theme(blocks[i+1].text)===label)group.push(blocks[++i]);
-        html.push('<section class="prose-panel'+(label==='需复核事项'?' review-panel':'')+'">'+(label?'<h3>'+label+'</h3>':'')+group.map(item=>'<div class="prose-item">'+sentences(item.text)+editLink(item)+'</div>').join('')+'</section>');
+        html.push('<section class="prose-panel'+(label==='跨越条件限制'?' review-panel':'')+'">'+(label?'<h3>'+label+'</h3>':'')+group.map(item=>'<div class="prose-item">'+sentences(item.text)+editLink(item)+'</div>').join('')+'</section>');
       }
     }
     return html.join('');
@@ -206,7 +206,7 @@ export async function reader(host,jid,agent,routes){
       if(previous.original===b.text)restore();
       else{
         msg.textContent='此段已有新版本。';
-        const recover=document.createElement('button');recover.type='button';recover.textContent='恢复此前草稿以便对照';
+        const recover=document.createElement('button');recover.type='button';recover.textContent='恢复上次编辑内容';
         recover.onclick=restore;msg.append(recover);
       }
     }

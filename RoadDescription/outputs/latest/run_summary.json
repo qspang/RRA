@@ -17,15 +17,15 @@
   "artifacts": [
     {
       "file": "图3.3-1_区域高亮.jpg",
-      "sha256": "8aa3d6837bd236429bd189a1725e7c71c3fbf126c0e40ed8be2510e3166d520e"
+      "sha256": "a4b26634dec9adad7419b29f0fd2ae65c7aeb552f56cba7cc34db7f7c2937b85"
     },
     {
       "file": "大埔南北候选路径综合分析.docx",
-      "sha256": "7081199eb7a5f25cda4bd56a8b94a110b56846f4bd1505c5eadc96f60fc58fb8"
+      "sha256": "51702bd4dfe17ce80fd452dc8589062629540f472d2bbc14444d6048673dd6d1"
     },
     {
       "file": "大埔南北候选路径综合分析.pdf",
-      "sha256": "9a4e68ea587b5e92776c1366d4928d0753388da462fa9fbf471b927ecaf09fd9"
+      "sha256": "fb1a9975f72b0f1565053435214b485108d6ebc72d484649ad6d84e780423db4"
     }
   ],
   "generated_on": "2026-12-18",

@@ -31,7 +31,7 @@ def unified_blocks(comparison, compliance):
                     continue
                 if block['text'] == '本方案核查结论与待办':
                     current = conclusions
-                    current.append(heading(scheme['name']+'核查结论与待办'))
+                    current.append(heading(scheme['name']+'分析结论'))
                     continue
             current.append(block)
     blocks += [heading('路径合规性分析：核查依据与范围')] + introductions
@@ -41,7 +41,7 @@ def unified_blocks(comparison, compliance):
             if content:
                 blocks.append(heading(compliance['schemes'][sid]['name']))
                 blocks.extend(content)
-    return blocks + [heading('各方案核查结论与待办')] + conclusions
+    return blocks + [heading('各方案分析结论')] + conclusions
 
 
 def load_section_notes(project_root, note_file):

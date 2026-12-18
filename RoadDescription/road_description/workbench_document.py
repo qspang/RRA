@@ -69,7 +69,7 @@ def register_documents(app, manager, groups):
             issued=folder/'revisions'/'books'/edition/('审校合册.'+action.split('-')[1])
             if not issued.is_file():
                 abort(404)
-            return send_file(issued,as_attachment=request.args.get('view')!='1',download_name=issued.name)
+            return send_file(issued,as_attachment=request.args.get('view')!='1',download_name='完整报告'+issued.suffix)
         if action=='image' and request.method=='GET':
             name=request.args.get('name','')
             if not re.fullmatch(r'image\d+\.(?:png|jpe?g)',name,re.I):
@@ -133,7 +133,7 @@ def register_documents(app, manager, groups):
                 p=Paragraph(doc.element.body[int(idx)],doc)
                 set_text(p,text)
             with tempfile.TemporaryDirectory() as tmp:
-                output=Path(tmp)/('审校版_'+path.name)
+                output=Path(tmp)/('路径描述.docx' if kind=='description' else path.name)
                 check_document(doc)
                 doc.save(output)
                 if action=='pdf':
@@ -165,7 +165,7 @@ def register_documents(app, manager, groups):
             kind in ('comparison', 'assembly') and any(
                 pid == idx and section == '3.3.1' for pid,section,_,_ in route_paragraphs(doc)))
         if action=='save' and internal_text(text):
-            raise ValueError('请删去内部核查用语和次数标注')
+            raise ValueError('请用工程事实说明资料范围和限制，去掉内部工作提示、禁用术语及次数标注')
         if action=='save' and route_body and route_wording_issue(text):
             raise ValueError('路径走向请使用跨越，按依据写避让或侧向经过，避免管控标签、拟人化和孤立转向。')
         with manager.lock:

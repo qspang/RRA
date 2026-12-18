@@ -6,6 +6,7 @@ from shapely.geometry import LineString
 
 from road_description.chapter_template import county_lengths, illustrated_blocks, wording
 from road_description.figures import generate_figures
+from road_description.terminology import feature_label
 from road_description.presentation import reference_style,published_crossing,has_title
 from road_description.narrative import compose
 from road_description.model_runtime import parallel_map
@@ -39,11 +40,24 @@ def comparable_cost(ctx):
 
 
 def quantities(value):
-    if value['status'] != 'confirmed_input':
-        return '待调查确认'
-    if not value['records']:
-        return '已确认调查记录为空；范围见来源'
-    return '；'.join(f"{r['kind']}：{r['quantity']:g}{r['unit']}" for r in value['records'])
+    if value['status'] == 'confirmed_input' and value['records']:
+        return '；'.join(f"{r['kind']}：{r['quantity']:g}{r['unit']}" for r in value['records'])
+
+
+def comparison_row(label, values, note):
+    """Omit wholly unsupported indicators, retaining all measured values, including zero."""
+    if any(v is not None and v != '' for v in values):
+        return [label, *['—' if v is None or v == '' else v for v in values], note]
+
+
+def weather_summary(records):
+    values = []
+    for r in records:
+        items = [title+f"{r[key]:g}"+unit for key,title,unit in
+                 [('wind_ms','风速','m/s'), ('ice_mm','覆冰','mm')] if r.get(key) is not None]
+        if items:
+            values.append('、'.join(items)+f"：{r['length_m']/1000:.3f}km")
+    return '；'.join(values)
 
 
 class RouteComparisonAgent:
@@ -70,44 +84,49 @@ class RouteComparisonAgent:
         columns = ['项目']+[f['name'] for f in facts]+['依据与限制']
         matrix = []
         def add(label, values, note):
-            matrix.append([label, *values, note])
+            row = comparison_row(label, values, note)
+            if row:
+                matrix.append(row)
         add('线路长度/km', [f"{f['metrics']['length_m']/1000:.3f}" for f in facts], '按路径二维中心线几何量算')
         elevations = []
         for f in facts:
             e = measured[f['id']]['elevation']
-            elevations.append(f"{e['min_m']:.0f}～{e['max_m']:.0f}m" if e.get('min_m') is not None else '待补DEM')
-        add('海拔分布', elevations, 'DEM沿线采样；不是完整地形断面，高程基准待核')
-        add('沿线高程起伏（辅助）', [f"累计上升{measured[f['id']]['relief']['ascent_m']:.0f}m、下降{measured[f['id']]['relief']['descent_m']:.0f}m；最大采样纵坡{measured[f['id']]['relief']['max_sample_grade_percent']:.1f}%" if measured[f['id']]['relief']['status']=='measured' else '无有效DEM采样' for f in facts], '相邻有效高程点计算，不能代替正式地形分类及比例')
-        add('风冰区资料', ['；'.join(f"风速{r['wind_ms']:g}m/s、覆冰{r['ice_mm']:g}mm：{r['length_m']/1000:.3f}km" if r['wind_ms'] is not None and r['ice_mm'] is not None else '风/冰字段不完整' for r in measured[f['id']]['weather_zones']['records']) or '现有风冰图层未覆盖' for f in facts], '按五十年一遇原始风冰区图层；覆盖缺口见JSON，不用默认值填齐')
+            elevations.append(f"{e['min_m']:.0f}～{e['max_m']:.0f}m" if e.get('min_m') is not None else None)
+        add('海拔分布', elevations, '高程取自沿线数字高程模型，反映地面起伏')
+        add('沿线高程起伏（辅助）', [f"累计上升{measured[f['id']]['relief']['ascent_m']:.0f}m、下降{measured[f['id']]['relief']['descent_m']:.0f}m；最大采样纵坡{measured[f['id']]['relief']['max_sample_grade_percent']:.1f}%" if measured[f['id']]['relief']['status']=='measured' else None for f in facts], '相邻有效高程点计算，不能代替正式地形分类及比例')
+        add('风冰区资料', [weather_summary(measured[f['id']]['weather_zones']['records']) for f in facts],
+            '按五十年一遇风区、冰区分布统计有记录的区段')
         add('曲折系数', [f"{f['metrics']['tortuosity']:.3f}" for f in facts], '路径长度/共同起终点平面直线距离')
-        add('地形划分及比例', ['；'.join(f"{r['class']}：{r['length_m']/1000:.3f}km（{r['percent']:.1f}%）" for r in specials[f['id']]['terrain'].get('totals',[]))+('；分类未覆盖全线' if not specials[f['id']]['terrain'].get('complete') else '') if specials[f['id']]['terrain']['status']=='confirmed_input' else '待补地形分类资料' for f in facts], '采用有来源的人工分类分段；比例分母为全线长度')
+        add('地形划分及比例', ['；'.join(f"{r['class']}：{r['length_m']/1000:.3f}km（{r['percent']:.1f}%）" for r in specials[f['id']]['terrain'].get('totals',[]))+('；按已划分区段统计' if not specials[f['id']]['terrain'].get('complete') else '') if specials[f['id']]['terrain']['status']=='confirmed_input' else None for f in facts], '采用有来源的人工分类分段；比例分母为全线长度')
         add('山谷图示范围相交', [str(len(f.get('terrain',[])))+'个事件' for f in facts], '原始山谷几何；不能代替丘陵/山地/高山分类')
         add('沿线矿产情况', [specials[f['id']]['mining']['text'] if specials[f['id']]['mining']['status']=='confirmed_input' else '；'.join(x['label'] for x in measured[f['id']]['mining']) or
-            ('现有矿区图层未检出相交' if measured[f['id']]['mining_layer_present'] else '缺专项矿区图层，待核') for f in facts], '仅按明确矿区类别核查，其他禁建区不直接视为矿区')
+            ('线路位于图示矿区外' if measured[f['id']]['mining_layer_present'] else None) for f in facts], '按矿区边界和矿权资料统计')
         crossing_counts = {}
         for f in facts:
-            crossing_counts[f['id']] = dict(Counter(x['category'] for x in measured[f['id']]['crossings'] if published_crossing(x)))
-        add('重要跨越', ['；'.join(f'{k}：{v}次' for k,v in crossing_counts[f['id']].items()) or '现有图层未检出' for f in facts], '按原始地物几何事件统计；重复跨越分开计，同名碎片合并；不直接数费用条目')
-        add('房屋拆迁面积/数量', [quantities(demolition[f['id']]) for f in facts], '只采用有来源且人工确认的调查；未调查不填0')
+            crossing_counts[f['id']] = dict(Counter(feature_label(x['category']) for x in measured[f['id']]['crossings'] if published_crossing(x)))
+        add('重要跨越', ['；'.join(f'{k}：{v}次' for k,v in crossing_counts[f['id']].items()) or None for f in facts], '同一地物在不同区段的跨越分别统计')
+        add('房屋拆迁面积/数量', [quantities(demolition[f['id']]) for f in facts], '按拆迁调查表统计')
         add('建筑图斑筛查（辅助）', [f"{measured[f['id']]['building_screen']['feature_count']}个要素；相交面积{measured[f['id']]['building_screen']['polygon_overlap_m2']:.1f}m²" for f in facts], f"{ctx.options.get('building_screen_width_m',60):g}m总宽筛查带，不等于拆迁范围")
-        add('穿越生态敏感区', ['；'.join(dict.fromkeys(x['label'] for x in measured[f['id']]['ecology'] if x['inside_length_m'] > .05)) or '现有图层未检出穿越' for f in facts], '原始敏感区边界相交；无交集不等于专题调查已完成')
+        add('穿越生态敏感区', ['；'.join(dict.fromkeys(x['label'] for x in measured[f['id']]['ecology'] if x['inside_length_m'] > .05)) or None for f in facts], '按沿线生态敏感区边界量算')
         add('穿越生态保护红线/km', [f"{measured[f['id']]['ecological_redline_length_m']/1000:.3f}" for f in facts], '相交线段取并集，避免多个面重复累计')
         add('交通条件', [specials[f['id']]['traffic']['text'] if specials[f['id']]['traffic']['status']=='confirmed_input' else
-            '现有地图识别到沿线道路；道路等级、路宽、承载和施工接入条件待调查' for f in facts], '道路存在或临近不直接推定运输条件好坏')
-        add('军事设施', [specials[f['id']]['military']['text'] for f in facts], '当前分类数据不能证明“无军事设施”')
-        add('有关单位意见', ['；'.join(f"{x['region']}{x['department']}：{x['status_label']}" for x in letters[f['id']]['records']) or '未提供复函资料' for f in facts], '不复制参考PDF中的政府意见')
+            None for f in facts], '道路存在或临近不直接推定运输条件好坏')
+        add('军事设施', [specials[f['id']]['military']['text'] if specials[f['id']]['military']['status']=='confirmed_input' else None for f in facts], '按军事设施专项资料列示')
+        add('有关单位意见', ['；'.join(f"{x['region']}{x['department']}：{x['status_label']}" for x in letters[f['id']]['records'] if x['status']!='pending') or None for f in facts], '按归档复函列示')
         cost_ok = comparable_cost(ctx)
-        add('模型总成本/万元', [f"{analysis[f['id']]['total_cost']:.2f}" if analysis[f['id']].get('total_cost') is not None else '缺失' for f in facts], '当前统计塔模型计价，非工程概算；'+('同口径可比' if cost_ok else '口径未统一，不自动排序'))
-        add('杆塔数量/个', [str(analysis[f['id']].get('total_tower_count', '缺失')) for f in facts], 'API统计数量，直线塔未必逐塔定位')
-        check_names={'forbidden_polygons':'禁行范围','no_tower_polygons':'已定位塔位'}
-        check_status={'pass':'未检出冲突','partial':'资料不完整','review':'终端塔位置待核实','conflict':'存在需复核冲突','pending':'待核查'}
-        add('现有图层约束核查', ['；'.join(check_names[k]+'：'+check_status[v['status']] for k,v in measured[f['id']]['rule_checks'].items()) for f in facts], '仅限已提供图层与塔位；不等于正式合规批准')
+        add('模型总成本/万元', [f"{analysis[f['id']]['total_cost']:.2f}" if analysis[f['id']].get('total_cost') is not None else None for f in facts], '当前统计塔模型计价，非工程概算；'+('同口径可比' if cost_ok else '口径未统一，不自动排序'))
+        add('杆塔数量/个', [analysis[f['id']].get('total_tower_count') for f in facts], '按规划方案统计，不代表逐塔定位成果')
+        check_names={'forbidden_polygons':'线路走廊','no_tower_polygons':'已定位塔位'}
+        check_status={'pass':'位于图示限制范围外','review':'仅固定终端塔位于限制范围内','conflict':'存在空间冲突'}
+        add('沿线空间约束', ['；'.join(check_names[k]+'：'+check_status[v['status']]
+            for k,v in measured[f['id']]['rule_checks'].items() if v['status'] in check_status)
+            for f in facts], '按现有边界和已定位塔位量算')
 
         unconfirmed = []
         for topic, title in COMPARISON_TOPICS.items():
             values = [specials[f['id']][topic] for f in facts]
             if any(v['status'] == 'confirmed_input' for v in values):
-                add(title, [v['text'] if v['status']=='confirmed_input' else '待核' for v in values], '依本方案已确认的专项资料')
+                add(title, [v['text'] if v['status']=='confirmed_input' else None for v in values], '依本方案已确认的专项资料')
             else:
                 unconfirmed.append(title)
 
@@ -133,7 +152,7 @@ class RouteComparisonAgent:
             for row in matrix:
                 if row[0]=='重要跨越':
                     for i,f in enumerate(facts,1):
-                        row[i]='、'.join(dict.fromkeys(engineering_name(e['label']) for e in measured[f['id']]['crossings']
+                        row[i]='、'.join(dict.fromkeys(engineering_name(feature_label(e['label'])) for e in measured[f['id']]['crossings']
                             if published_crossing(e) and has_title(e))) or '—'
                     row[-1]='按线路方向列出具名的主要跨越对象'
         observations=[decision['text']]
@@ -162,13 +181,15 @@ class RouteComparisonAgent:
                 prose(f"本工程线路起于{start}，止于{end}。结合沿线地形、主要跨越及生态敏感区分布，拟定"+'、'.join(f['name'] for f in facts)+'进行比较。')]
         if all(f.get('administrative_profile') for f in facts):
             from road_description.administration import outline
-            if compact:
-                blocks.append(table('各方案沿线行政区域对照', ['方案','已识别县区及境内长度','沿线乡镇'],
-                    [[f['name'], county_lengths(f['counties']) or '境内长度待核', outline(f['administrative_profile']['town']) or '待核']
-                     for f in facts], [2,7,7]))
-            else:
-                blocks.append(table('各方案沿线行政区域对照', ['方案','图示县区','图示乡镇','沿线村级区域（按首次经过排列）'],
-                    [[f['name']] + [outline(f['administrative_profile'][level]) or '待核' for level in ('county','town','village')] for f in facts], [2,3,4,7]))
+            fields = [('县区及境内长度', lambda f:county_lengths(f['counties'])),
+                      ('沿线乡镇', lambda f:outline(f['administrative_profile']['town']))]
+            if not compact:
+                fields.append(('沿线村级区域',lambda f:outline(f['administrative_profile']['village'])))
+            fields = [(title,fn) for title,fn in fields if any(fn(f) for f in facts)]
+            if fields:
+                blocks.append(table('各方案沿线行政区域对照', ['方案',*[title for title,_ in fields]],
+                    [[f['name'],*[fn(f) or '—' for _,fn in fields]] for f in facts],
+                    [2]+[14/len(fields)]*len(fields)))
         # Reuse the same drawing and description tools, without relying on the
         # description agent having previously rendered a Word document.
         if ctx.cache.get('route_maps'):

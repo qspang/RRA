@@ -32,7 +32,7 @@ def survey(ctx, scheme_id, key):
 
 
 AGREEMENT_LABELS = {'no_objection': '无意见', 'agreed': '同意', 'conditional': '附条件意见',
-                    'rejected': '不同意', 'sent': '已发函，复函待取得', 'pending': '待办理'}
+                    'rejected': '不同意', 'sent': '已发函', 'pending': '待办理'}
 
 
 def agreements(ctx, scheme_id):

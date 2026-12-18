@@ -16,6 +16,23 @@ def test_shared_session_and_project_lifecycle(tmp_path, monkeypatch):
         page.locator('[name=password]').fill(password)
         page.locator('#signin-form button').click()
         pw.expect(page.locator('main [data-module="letters"]')).to_be_visible()
+        # The built-in sample has a separate JS renderer and no Word publication check.
+        demo = page.evaluate("""async () => {
+          const api=await import('/workbench/dist/agent-sample-state.mjs');
+          const state=api.createAgentSample();
+          const reports=[];
+          for(const r of state.context.routes){
+            state.routeId=r.id;
+            for(const type of api.SAMPLE_AGENT_TYPES){
+              const t=api.runAgentSample(state,type);
+              reports.push([t.result,t.steps]);
+            }
+          }
+          return [reports,api.hasDraftNote('请人 工 复 核。'),api.hasDraftNote('尚无部门复函。')];
+        }""")
+        from road_description.terminology import internal_text
+        assert len(demo[0])==9 and demo[1:]==[True,False]
+        assert not internal_text(json.dumps(demo[0],ensure_ascii=False))
         # The project tools wrap to the left on phones. Their menu must still fit.
         page.set_viewport_size({'width': 390, 'height': 844})
         page.locator('.letter-more summary').click()

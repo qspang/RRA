@@ -32,6 +32,11 @@ def test_question_uses_current_revision_and_chapter_and_never_saves_answer(tmp_p
     client=create_app(config,tmp_path/'jobs',authenticated=False).test_client()
     base=f'/api/kml-jobs/{jid}/document/description/'
     data=client.get(base+'read').json
+    for name in ['路径描述.docx','路径方案描述_联调样章.docx']:
+        response=client.get(f'/api/reports/{jid}/files/{name}')
+        assert response.status_code==200 and response.data==(output/'路径方案描述_联调样章.docx').read_bytes()
+        from urllib.parse import unquote
+        assert '路径描述.docx' in unquote(response.headers['Content-Disposition'])
     idx=next(b['id'] for b in data['blocks'] if b['type']=='paragraph')
     image=next(b['file'] for b in data['blocks'] if b['type']=='image')
     body=dict(source=data['source'],version=0,section=0,question='长度？')
@@ -43,6 +48,9 @@ def test_question_uses_current_revision_and_chapter_and_never_saves_answer(tmp_p
     assert client.post(base+'ask',json=dict(body,section=-1)).status_code==400
 
     def respond(config,messages):
+        if len(messages)>2:
+            assert '去掉内部工作提示' in messages[-1]['content']
+            return {'answer':'本节未列出线路长度。','sources':['1']}, {'total_tokens':12}
         prompt=messages[-1]['content']
         if isinstance(prompt,list):
             assert prompt[1]['image_url']['url'].startswith('data:image/jpeg;base64,')
@@ -53,6 +61,7 @@ def test_question_uses_current_revision_and_chapter_and_never_saves_answer(tmp_p
     for channel,inputs in [('llm',{}),('vlm',{'image':image})]:
         r=client.post(base+'ask',json=dict(body,**inputs))
         assert r.status_code==200 and r.json['channel']==channel
+        assert r.json['answer']=='本节未列出线路长度。'
         assert r.json['sources']==[{'id':'1','text':'北线沿河通过。'}]
     monkeypatch.delenv('RD_TEST_MODEL_KEY')
     assert client.post(base+'ask',json=body).status_code==503

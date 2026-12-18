@@ -116,7 +116,8 @@ def description_entries(profile, scheme_id):
         phrases = []
         for span in layer['runs']:
             labels = span['labels']
-            location = '属地待核'
+            if not labels:
+                continue
             if len(labels) == 1:
                 area = layer['areas'][labels[0]]
                 location = ''.join(area['parents'][-1:] + [area['name']]) if level != 'village' else area['name']
@@ -136,5 +137,6 @@ def description_entries(profile, scheme_id):
             add('，'.join(route_text)+'。')
         elif phrases:
             add(f'按{title}界图层，从起点沿线路依次经过以下区段：'+'，'.join(phrases)+'。')
-    add('以上里程按路线中心线与各级行政界线分别量取。村名表示经过该村行政范围，村界与上级界线的位置以各自图层为准。')
+    if entries:
+        add('以上里程按路线中心线与各级行政界线分别量取。村名表示经过该村行政范围，村界与上级界线的位置以各自图层为准。')
     return entries

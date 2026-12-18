@@ -3,7 +3,7 @@ import {reader} from './reader.mjs';
 import {reportPages} from '../../modules/registry.mjs';
 const groups = {...Object.fromEntries(Object.entries(reportPages).map(([id,page])=>[id,page.title])), assembly:'综合报告'};
 const chapters = {...Object.fromEntries(Object.entries(reportPages).map(([id,page])=>[id,page.chapters])), assembly:'三个智能体合册'};
-const stages = {queued:'排队中',planning_routes:'规划器正在求解候选线路',running:'生成中',loading:'读取地图',extracting_facts:'核查地物与区划',generating_figures:'绘制路径图',writing:'撰写路径描述',rendering:'排版',running_agents:'生成章节',quality_review:'审阅成稿',reviewing_reports:'审阅成稿',completed:'生成完成',review_required:'待复核',failed:'生成失败',interrupted:'服务中断',cancelled:'已取消',cancelling:'取消中'};
+const stages = {queued:'排队中',planning_routes:'规划器正在求解候选线路',running:'生成中',loading:'读取地图',extracting_facts:'核查地物与区划',generating_figures:'绘制路径图',writing:'撰写路径描述',rendering:'排版',running_agents:'生成章节',quality_review:'审阅成稿',reviewing_reports:'审阅成稿',completed:'生成完成',review_required:'审阅未通过',failed:'生成失败',interrupted:'服务中断',cancelled:'已取消',cancelling:'取消中'};
 const shared = !!document.body.dataset.workspaceAccount;
 let project = workspaceProject();
 let generation = 0;
@@ -58,7 +58,7 @@ function card(key) {
   const links=files.map(name=>{
     const ext=name.split('.').pop().toUpperCase();
     const label=key==='compliance'?escape(name.split('/').at(-1).replace(/_路径合规性分析\.(pdf|docx)$/,'')+' '):'';
-    const url='/api/reports/'+selected+'/files/'+escUrl(name);
+    const url='/api/reports/'+selected+'/files/'+escUrl(name.replace(/^路径方案描述_联调样章\./,'路径描述.'));
     const preview=ext==='PDF'?'<a class="rd-file rd-preview" href="'+url+'?view=1#zoom=page-width" target="_blank" rel="noopener">'+label+'预览 PDF</a>':'';
     return preview+'<a class="rd-file" href="'+url+'" download>'+label+ext+' ↓</a>';
   }).join('');
@@ -77,12 +77,12 @@ function deliveryPanel() {
   const review = job.review;
   let note = '分册与合册已生成';
   if (review?.status==='passed') note = '成稿审阅已通过';
-  else if (review) note = '待复核 · '+review.failed+' 项审阅调用失败，'+review.blocking+' 项审阅有阻断意见';
+  else if (review) note = '审阅未通过 · '+review.failed+' 项审阅调用失败，'+review.blocking+' 项审阅有阻断意见';
   else if (job.status==='running') note = '合册可读，任务仍在运行';
-  else if (job.status==='review_required') note = '待复核';
+  else if (job.status==='review_required') note = '审阅未通过';
   const notes=review?.notes||[];
   const reviewNotes=notes.length?'<details class="rd-review-notes"><summary>审阅意见（'+notes.length+'）</summary><ul>'+
-    notes.map(n=>'<li><strong>'+escape(n.source)+' · '+escape(({blocking:'需复核',failed:'调用失败',minor:'一般建议'})[n.level]||'审阅意见')+'</strong><p>'+escape(n.text)+'</p></li>').join('')+'</ul></details>':'';
+    notes.map(n=>'<li><strong>'+escape(n.source)+' · '+escape(({blocking:'阻断项',failed:'调用失败',minor:'一般建议'})[n.level]||'审阅意见')+'</strong><p>'+escape(n.text)+'</p></li>').join('')+'</ul></details>':'';
   let reviewed='';
   if(job.reviewed_book){
     const edition=encodeURIComponent(job.reviewed_book.edition),path='/api/kml-jobs/'+selected+'/document/description/book-';

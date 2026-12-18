@@ -47,7 +47,7 @@ async function probe(){
 byId('probe').onclick=probe;
 byId('form').oninput=updateSubmit;
 probe();
-const states={queued:'排队中',running:'运行中',completed:'已完成',review_required:'待复核',failed:'失败',cancelled:'已取消',cancelling:'正在取消',interrupted:'已中断'};
+const states={queued:'排队中',running:'运行中',completed:'已完成',review_required:'审阅未通过',failed:'失败',cancelled:'已取消',cancelling:'正在取消',interrupted:'已中断'};
 const active=new Set(['queued','running','cancelling']);
 function follow(id){
  job=id;
@@ -76,8 +76,8 @@ async function poll(){
   byId('cancel').disabled=!['queued','running'].includes(result.status);
   const files=result.artifacts.map(item=>{
    const row=document.createElement('p'),link=document.createElement('a');
-   link.textContent=item.name;
-   link.href=base+'/files/'+item.name.split('/').map(encodeURIComponent).join('/');
+   link.textContent=item.name.replace(/^路径方案描述_联调样章\./,'路径描述.');
+   link.href=base+'/files/'+link.textContent.split('/').map(encodeURIComponent).join('/');
    row.append(link);return row;
   });
   byId('files').replaceChildren(...files);

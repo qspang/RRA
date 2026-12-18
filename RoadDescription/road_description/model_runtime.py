@@ -89,14 +89,14 @@ def parallel_map(function, values, workers=15):
 
 
 def model_call(config, messages):
-    from .terminology import RELATION_RULE, ROUTE_RELATION_RULE, REVIEW_RELATION_RULE
+    from .terminology import PUBLICATION_RULE, RELATION_RULE, ROUTE_RELATION_RULE, REVIEW_RELATION_RULE
     purpose = config.get('_purpose')
     if config.get('_route_body') or purpose in ('route_draft', 'route_revision'):
-        rule = ROUTE_RELATION_RULE
+        rule = ROUTE_RELATION_RULE + PUBLICATION_RULE
     elif purpose in ('review_text', 'review_page', 'review_consistency'):
         rule = REVIEW_RELATION_RULE
     else:
-        rule = RELATION_RULE
+        rule = RELATION_RULE + PUBLICATION_RULE
     messages = list(messages)
     if messages and messages[0].get('role') == 'system':
         messages[0] = dict(messages[0],content=messages[0]['content']+'\n'+rule)

@@ -1,5 +1,6 @@
 """Reproducible map figures, with optional existing Tianditu satellite basemap."""
 import math
+from .terminology import feature_label, process_note
 from pathlib import Path
 
 import geopandas as gpd
@@ -93,6 +94,7 @@ def thematic_style(category):
 
 
 def draw_map(catalog,schemes,path,title,bounds=None,focus=None,key='',cache=None,overview=False,show_local_roads=False,landmarks=None):
+    title=feature_label(title)
     key=key or getattr(catalog,'basemap_key','')
     cache=getattr(catalog,'basemap_cache',None) or cache
     routes=[LineString(s['path']) for s in schemes]
@@ -174,7 +176,7 @@ def draw_map(catalog,schemes,path,title,bounds=None,focus=None,key='',cache=None
         p=focus.get('xy')
         if p:
             ax.scatter(*p,s=80,facecolors='none',edgecolors='#d02323',linewidths=1.4,zorder=9)
-            label=focus['label']
+            label=feature_label(focus['label'])
             if len(label)>18:label=label[:18]+'…'
             ax.annotate(label,p,xytext=(8,32),textcoords='offset points',fontsize=8,
                         arrowprops=dict(arrowstyle='-',color='#555',linewidth=.6),
@@ -229,8 +231,12 @@ def draw_map(catalog,schemes,path,title,bounds=None,focus=None,key='',cache=None
             if any(any(w in c for w in words) for c in grouped):handles.append(Line2D([0],[0],color=color,lw=2));labels.append(label)
     ax.legend(handles,labels,loc='lower right',fontsize=7,framealpha=.9)
     ax.set_title(title,fontsize=11,pad=9)
-    source='影像：天地图；地物与线路：本次规划数据' if sat else '地物矢量示意；来源：本次规划地图（非现场照片）'
-    if sat and key.startswith('browser-labels:'):source='影像/底图注记：天地图；专题地物及线路：本次数据'
+    # Bitmap labels are no longer inspectable by the Word/PDF text checks.
+    if any(process_note(text) for text in [title, *labels, *(t.get_text() for t in ax.texts)]):
+        plt.close(fig)
+        raise ValueError('地图注记含内部工作提示，请检查地物名称和图题')
+    source='底图：天地图影像　线路：设计路径' if sat else '底图：工程地物矢量图　线路：设计路径'
+    if sat and key.startswith('browser-labels:'):source='底图与注记：天地图　线路：设计路径'
     fig.text(.5,.02,source,ha='center',fontsize=7,color='#555')
     fig.subplots_adjust(left=.03,right=.97,top=.9,bottom=.07)
     path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
@@ -287,8 +293,8 @@ def generate_figures(catalog,facts,out,key=''):
         scheme['figure_ids']=[]
         for i,event in enumerate(sorted(chosen,key=lambda e:e['start_m'])):
             x,y=event['xy'];radius=1300
-            title=f"{event['label']}附近（K{event['start_m']/1000:.1f}）"
-            if len(title)>32:title=event['label'][:20]+f"（K{event['start_m']/1000:.1f}）"
+            title=f"{feature_label(event['label'])}附近（K{event['start_m']/1000:.1f}）"
+            if len(title)>32:title=feature_label(event['label'])[:20]+f"（K{event['start_m']/1000:.1f}）"
             item=draw_map(catalog,[scheme],out/f"{scheme['id']}_{i+1}.png",title,
                 bounds=[x-radius,y-radius,x+radius,y+radius],focus=event,key=key,cache=out/'tiles',show_local_roads=True)
             item.update(id=f"{scheme['id']}_IMG{i+1}",scheme_id=scheme['id'],fact_ids=[event['fact_id']])

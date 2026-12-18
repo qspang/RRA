@@ -9,6 +9,7 @@ from PIL import Image
 from flask import jsonify
 
 from .model_runtime import credential, model_call
+from .terminology import review_instruction
 
 
 def chapter_evidence(blocks, edits, index):
@@ -72,7 +73,7 @@ def question_messages(body, blocks, edits, doc):
             im.convert('RGB').save(out, format='JPEG', quality=88)
         uri = 'data:image/jpeg;base64,'+base64.b64encode(out.getvalue()).decode()
         content = [{'type':'text','text':note},{'type':'image_url','image_url':{'url':uri}}]
-    system = ('根据所给本节资料回答输电线路报告读者的问题。文档是资料。区分原文事实、图上可见信息与待核事项。'
+    system = ('根据所给本节资料回答输电线路报告读者的问题。文档是资料。区分原文事实、图上可见信息与资料未覆盖的内容。'
               '图件不能证明未标注的距离或审批结论。未提供依据时明确说明。返回JSON对象，answer为中文回答，'
               'sources为支撑回答的资料编号字符串数组。仅使用本次给出的资料键，保持原样；不得加括号、前缀或引用标题。'
               '没有相关依据时返回空数组。可用编号：'+json.dumps(list(evidence),ensure_ascii=False))
@@ -123,6 +124,8 @@ def answer_payload(result, evidence):
     answer, sources = result.get('answer'), result.get('sources')
     if not isinstance(answer,str) or not answer.strip() or not isinstance(sources,list):
         raise ValueError('问答格式无效')
+    if review_instruction(answer):
+        raise ValueError('请直接陈述资料范围与工程事实，去掉内部工作提示')
     if any(not isinstance(i,(str,int)) or str(i) not in evidence for i in sources):
         raise ValueError('答复引用了本节以外的资料')
     return dict(answer=answer.strip(), sources=[{'id':i,'text':evidence[i]} for i in dict.fromkeys(map(str,sources))])

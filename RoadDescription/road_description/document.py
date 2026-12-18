@@ -1,5 +1,6 @@
 """Editable DOCX using measured reference-PDF typography and two-column figures."""
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 import shutil
 import subprocess
@@ -48,6 +49,17 @@ def extract_logo(reference,target):
     return None
 
 
+def publication_properties(doc, title, subject):
+    """Replace template metadata before saving any chapter or assembled report."""
+    props = doc.core_properties
+    props.title = title
+    props.subject = subject
+    props.author = 'RoadDescription'
+    props.comments = ''
+    props.keywords = ''
+    props.created = props.modified = datetime.now(timezone.utc)
+
+
 def create_template(path,config,logo=None):
     doc=Document();sec=doc.sections[0]
     sec.page_width=Cm(21);sec.page_height=Cm(29.7)
@@ -63,7 +75,7 @@ def create_template(path,config,logo=None):
         header.add_run().add_picture(str(logo),width=Cm(8.1))
     else:
         fonts(header.add_run('输电线路路径描述'),9)
-    fonts(header.add_run('  路径方案报告 · 联调样章'),9)
+    fonts(header.add_run('  路径方案报告'),9)
     borders=OxmlElement('w:pBdr');border=OxmlElement('w:bottom')
     for k,v in [('val','single'),('sz','4'),('color','000000'),('space','4')]:border.set(qn('w:'+k),v)
     borders.append(border);header._p.get_or_add_pPr().append(borders)
@@ -72,9 +84,7 @@ def create_template(path,config,logo=None):
     field=OxmlElement('w:fldSimple');field.set(qn('w:instr'),'PAGE');footer._p.append(field)
     fonts(footer.add_run(' -'),9)
     page=OxmlElement('w:pgNumType');page.set(qn('w:start'),str(config.get('page_start',17)));sec._sectPr.append(page)
-    doc.core_properties.title=config['project_title']
-    doc.core_properties.subject='依据规划结果与GIS地物生成的路径描述联调样章'
-    doc.core_properties.author='RoadDescription'
+    publication_properties(doc,config['project_title'],'路径方案报告')
     path=Path(path);path.parent.mkdir(parents=True,exist_ok=True);doc.save(path)
 
 
@@ -108,12 +118,12 @@ def figure_grid(doc,images,caption):
 
 def render_docx(config,facts,narratives,figures,out,template):
     doc=Document(template)
-    doc.core_properties.title=config['project_title']
+    publication_properties(doc,config['project_title'],'路径方案描述')
     for section in doc.sections:
         page=section._sectPr.find(qn('w:pgNumType'))
         if page is not None:page.set(qn('w:start'),str(config.get('page_start',17)))
         header=section.header.paragraphs[0]
-        if header.runs and '联调样章' in header.runs[-1].text:
+        if header.runs and (header.runs[-1].text.strip()=='路径方案报告' or '联调样章' in header.runs[-1].text):
             header.runs[-1].text='  '+config['project_title']
             fonts(header.runs[-1],9)
     paragraph(doc,config.get('section_number','3.3')+'  路径方案',heading=True)

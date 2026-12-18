@@ -14,6 +14,7 @@ CONNECTORS = ('', '随后，', '接着，', '沿途，')
 
 
 def candidates(facts, config):
+    from .terminology import feature_label
     compact=reference_style(config)
     name = facts['name']
     if compact or 'turns' in facts:
@@ -29,7 +30,7 @@ def candidates(facts, config):
         if selected:
             line_names, area_names, contacts, boundaries = [], [], [], []
             for event in selected:
-                label = event['label']
+                label = feature_label(event['label'])
                 kind = event['relation']
                 if kind in ('cross', 'traverse') and crossing_feature(event.get('category') or event['label']):
                     if tunnel_mark(event.get('tunnel')) is True:
@@ -48,9 +49,9 @@ def candidates(facts, config):
             if area_names:
                 text += '，穿越' + '、'.join(area_names) + '的图示范围'
             if boundaries:
-                text += '，经过' + '、'.join(boundaries) + '的图示线位（是否穿越范围待核）'
+                text += '，经过' + '、'.join(boundaries) + '的图示边界'
             if contacts:
-                text += '，临近' + '、'.join(contacts) + '（图上仅接触，跨越关系待核）'
+                text += '，临近' + '、'.join(contacts) + '（图示线位仅接触）'
         if facts.get('administrative_profile'):
             from .administration import area_at
             landmarks = []
@@ -96,9 +97,9 @@ def candidates(facts, config):
         if facts['admin_complete']:
             text += '线路行经'+'、'.join(counties)+f'，共计{len(counties)}个县区。'
         elif facts.get('administrative_profile'):
-            text += '县界图层已识别'+ '、'.join(counties)+'，部分区段属地待核。'
+            text += '按县界资料，线路途经的县区包括'+'、'.join(counties)+'。'
         else:
-            text += '沿线相交地物的属地记录涉及'+'、'.join(counties)+'，完整行政区划仍需核对。'
+            text += '沿线相交地物的属地记录涉及'+'、'.join(counties)+'，统计范围限于有属地记录的地物。'
     if compact:
         admin = facts.get('administrative_profile') or {}
         if admin:
@@ -109,7 +110,7 @@ def candidates(facts, config):
             if towns:
                 text += '沿线涉及'+towns+'。'
             if any(not level['complete'] for level in admin.values()):
-                text += '部分区段行政边界覆盖不完整或重叠，属地待核。'
+                text += '行政区划统计限于界线明确的区段。'
         text += design_summary(facts.get('design_profile', {}))
     result.append({'id':facts['id']+'_M', 'text':text,'fact_ids':[facts['id']+'_M'], 'group':'summary'})
     if facts.get('villages') and not facts.get('administrative_profile'):

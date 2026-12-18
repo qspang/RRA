@@ -2,7 +2,7 @@ from datetime import datetime
 
 from road_description.io import write_json
 from .common.context import load_context
-from .common.specialists import COMPARISON_TOPICS
+from .common.specialists import COMPARISON_TOPICS, DESCRIPTION_TOPICS
 from .registry import create_agent, agent_ids
 from road_description.runlog import RunLog
 
@@ -33,7 +33,7 @@ def run_agents(config_path, selected=None, description_ready=False, *, context=N
             destination = ctx.output/identifier/'result.json'
             manifest = dict(agent.manifest)
             if identifier in ('route_description','route_comparison'):
-                count = len(ctx.facts['schemes'])
+                count = 1 if ctx.cache.get('selection') or result.get('facts',{}).get('recommendation') else len(ctx.facts['schemes'])
                 sections = [f'3.3.{i+1}' for i in range(count)]
                 manifest['sections'] = sections if identifier=='route_description' else ['3.3', *sections, f'3.3.{count+1}']
             result.update(agent=manifest, provenance=ctx.provenance)
@@ -53,7 +53,7 @@ def run_agents(config_path, selected=None, description_ready=False, *, context=N
         write_json(ctx.output/'补充资料待填写.json', {'schemes': {
             s['id']: {'route_geometry_hash': s['geometry_hash'], 'surveys': {},
                       'crossing_designs': [], 'agreements': [], 'required_departments': [],
-                      'specialists':{k:{'confirmed':False,'source_file':'','text':'','records':[]} for k in ('terrain','traffic','military','mining','ecology',*COMPARISON_TOPICS)}}
+                      'specialists':{k:{'confirmed':False,'source_file':'','text':'','records':[]} for k in ('terrain','traffic','military','mining','ecology',*COMPARISON_TOPICS,*DESCRIPTION_TOPICS)}}
             for s in ctx.facts['schemes']}})
     except Exception as exc:
         log.event('failed',agent=state.get('active'),error_type=type(exc).__name__)

@@ -77,3 +77,6 @@ htmlcov/
 # Local client reference reports (the reusable Word style template is published)
 /templates/*.docx
 !/templates/route_description_v1.docx
+
+# 甲方原稿仅用于本机对照
+/templates/references/

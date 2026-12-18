@@ -204,10 +204,10 @@ def result_preview(path, modified_ns, kind):
         fields = {'线路长度/km','海拔分布','穿越生态保护红线/km','重要跨越','重要交叉跨越'}
         return [row[:-1] for row in data['matrix']['rows'] if row[0] in fields]
     if kind == 'compliance':
-        return [[s['name'], '存在需复核冲突' if s['status']=='conflict_requires_review' else '资料待核',
-                 '、'.join(c['topic'] for c in s['checks'] if c['status']=='conflict') or '详见章节报告',
-                 '模型整理' if s['model']['mode']=='llm_constrained' else '依据核查事实生成']
-                for s in data['schemes'].values()]
+        return [[s['name'],'推荐方案' if data.get('selection')==sid else '候选方案',
+                 '、'.join(dict.fromkeys(c['category'] for c in s.get('crossings',[]) if c.get('presentation_included'))) or '—',
+                 '、'.join(dict.fromkeys(e['label'] for e in s.get('ecology',[]) if e['inside_length_m']>.05)) or '—']
+                for sid,s in data['schemes'].items() if data.get('selection') not in data['schemes'] or data['selection']==sid]
     return [dict(name=s['name'],km=round(s['metrics']['length_m']/1000,3),
                  counties=[item['name'] for item in s['counties']],tortuosity=round(s['metrics']['tortuosity'],3))
             for s in data['schemes']]
@@ -370,6 +370,8 @@ def register(app, manager):
         if job.get('source') == 'planner' and job['status'] in {'failed','interrupted','cancelled','review_required'}:
             generation = out/'route_generation.json'
             job['retry_requires_planner'] = not generation.is_file() or read_json(generation).get('status') != 'completed'
+        if (out/'recommendation.json').is_file():
+            job['recommended_scheme_id']=read_json(out/'recommendation.json')['recommended_scheme_id']
         progress=out/'report_job.json'
         active=out/'agents/agent_run.json'
         groups={}
@@ -392,7 +394,7 @@ def register(app, manager):
         labels = {r['id']:r.get('name') for r in job.get('routes',[])}
         if 'description' in previews:
             previews['description'] = [[labels.get(sid) or {'upper':'北方案','lower':'南方案'}.get(sid,sid), text]
-                                       for sid,text in previews['description']]
+                                       for sid,text in previews['description'] if not job.get('recommended_scheme_id') or sid==job['recommended_scheme_id']]
         review_path = out/'quality_review.json'
         review = None
         if review_path.is_file():

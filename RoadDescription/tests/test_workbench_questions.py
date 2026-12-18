@@ -35,7 +35,8 @@ def test_question_uses_current_revision_and_chapter_and_never_saves_answer(tmp_p
     idx=next(b['id'] for b in data['blocks'] if b['type']=='paragraph')
     image=next(b['file'] for b in data['blocks'] if b['type']=='image')
     body=dict(source=data['source'],version=0,section=0,question='长度？')
-    assert client.post(base+'save',json=dict(body,id=idx,text='北线长度待复核。')).status_code==200
+    assert client.post(base+'save',json=dict(body,id=idx,text='北线长度待复核。')).status_code==400
+    assert client.post(base+'save',json=dict(body,id=idx,text='北线沿河通过。')).status_code==200
     assert client.post(base+'ask',json=body).status_code==409
     body['version']=1
     assert client.post(base+'ask',json=dict(body,section=1,image=image)).status_code==400
@@ -46,13 +47,13 @@ def test_question_uses_current_revision_and_chapter_and_never_saves_answer(tmp_p
         if isinstance(prompt,list):
             assert prompt[1]['image_url']['url'].startswith('data:image/jpeg;base64,')
             prompt=prompt[0]['text']
-        assert '北线长度待复核' in prompt and '南方案的独立数据' not in prompt
+        assert '北线沿河通过' in prompt and '南方案的独立数据' not in prompt
         return {'answer':'需复核。','sources':['1']}, {'total_tokens':12}
     monkeypatch.setattr(workbench_assistant,'model_call',respond)
     for channel,inputs in [('llm',{}),('vlm',{'image':image})]:
         r=client.post(base+'ask',json=dict(body,**inputs))
         assert r.status_code==200 and r.json['channel']==channel
-        assert r.json['sources']==[{'id':'1','text':'北线长度待复核。'}]
+        assert r.json['sources']==[{'id':'1','text':'北线沿河通过。'}]
     monkeypatch.delenv('RD_TEST_MODEL_KEY')
     assert client.post(base+'ask',json=body).status_code==503
     assert client.get(base+'read').json['version']==1

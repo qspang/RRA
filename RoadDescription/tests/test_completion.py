@@ -128,3 +128,21 @@ def test_description_keeps_nearby_repeat_crossings_and_distinguishes_touch(monke
     feature['geometry']=LineString([(4,1),(5,0),(6,1)])
     facts=module.extract_facts({'path':[[0,0],[10,0]],'analysis':{}},cat,{'start':[0,0]},'n')
     assert facts['events'][0]['relation']=='contact'
+
+
+def test_description_specialists_need_authority_and_geometry(ctx):
+    from report_agents.common.specialists import description_profile
+    from road_description.route_story import endpoint
+    fact=ctx.facts["schemes"][0]
+    measured={"elevation":{},"weather_zones":{}}
+    ctx.supplied('n')['specialists']={
+        'start_terminal':dict(confirmed(),text='甲站东侧构架'),
+        'vegetation':dict(confirmed(),text='未经确认的树种',confirmed=False),
+        'pollution':dict(confirmed(),text='某污区',source_file='absent.pdf')}
+    profile=description_profile(ctx,fact,measured)
+    assert "vegetation" not in profile and "pollution" not in profile
+    assert endpoint(dict(fact,design_profile=profile),{})=='甲站东侧构架'
+    ctx.supplied('n')['specialists']['vegetation']=dict(confirmed(),text='植被需复核')
+    with pytest.raises(ValueError):description_profile(ctx,fact,measured)
+    ctx.supplement['schemes']['n']['route_geometry_hash']='other'
+    with pytest.raises(ValueError,match='route_geometry_hash'):description_profile(ctx,fact,measured)

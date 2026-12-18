@@ -157,7 +157,7 @@ export async function reader(host,jid,agent,routes){
       const url=base()+'book-',q='?edition='+encodeURIComponent(doc.book.edition);
       links='<a href="'+url+'pdf'+q+'&amp;view=1" target="_blank" rel="noopener">预览审校合册</a> <a href="'+url+'docx'+q+'">合册 Word ↓</a> <a href="'+url+'pdf'+q+'">合册 PDF ↓</a>';
     }
-    return '<div class="rd-reviewed"><strong>审校合册</strong><small>汇入描述、比选及各方案合规分册已保存的段落</small>'+
+    return '<div class="rd-reviewed"><strong>审校合册</strong><small>汇入描述、比选及合规分册已保存的段落</small>'+
       (links||'<button type="button" data-assemble>生成审校合册</button>')+'<span role="status"></span></div>';
   }
   function paint(){

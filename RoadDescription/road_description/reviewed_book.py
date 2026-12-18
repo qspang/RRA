@@ -153,6 +153,7 @@ def scoped_paragraphs(doc, kind, scheme_names=None):
     scheme_names = scheme_names or {'北方案':'upper','南方案':'lower'}
     section = 'intro' if kind in scheme_names.values() else None
     scheme = kind if kind in scheme_names.values() else None
+    published=None
     for index, element in enumerate(doc.element.body):
         if element.tag != qn('w:p'):
             continue
@@ -160,11 +161,15 @@ def scoped_paragraphs(doc, kind, scheme_names=None):
         text = paragraph.text.strip()
         if not text or TOC_ENTRY.match(text):
             continue
+        if kind=='assembly' and text.endswith('路径合规性分析') and text[:-7] in scheme_names:
+            published=scheme_names[text[:-7]]
+            section,scheme='intro',published
+            continue
         match = SECTION.match(text)
         if match:
             section = match[1]
             if kind == 'assembly':
-                scheme = None
+                scheme = published
             continue
         if kind == 'assembly':
             if text in scheme_names:

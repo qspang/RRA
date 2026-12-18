@@ -11,12 +11,14 @@ from .io import read_json, write_json, file_hash
 from .model_runtime import model_call, parallel_map, telemetry
 from .facts import tunnel_mark
 from .chapter_template import merged_intervals, distance_text
-from .terminology import crossing_feature
+from .terminology import crossing_feature, internal_text
+from .route_story import place
 
 
 def collect_documents(out):
     facts_path=out/'route_facts.json'
-    count=len(read_json(facts_path)['schemes']) if facts_path.is_file() else 2
+    facts=read_json(facts_path) if facts_path.is_file() else {}
+    count=1 if facts.get('recommendation',{}).get('recommended_scheme_id') else len(facts.get('schemes',[])) or 2
     route_sections=[f'3.3.{i+1}' for i in range(count)]
     documents=[{'id':'description','path':out/'路径方案描述_联调样章.docx','sections':route_sections}]
     job_path=out/'agents/agent_run.json'
@@ -99,11 +101,36 @@ def check_review_consistency(config, result):
                     'scope':'仅复核校对意见自身是否自相矛盾；未改变报告内容、几何冲突或工程状态'}
 
 
+def repeat_evidence(fact, draft):
+    """Pair separate published visits, excluding lane duplicates and tunnels."""
+    events = {e['fact_id']:e for e in fact['events']}
+    visits, pairs = {}, []
+    for entry in draft.get('candidates', []):
+        for item in entry.get('outline', []):
+            if item['kind'] not in ('cross', 'repeat'):
+                continue
+            for ref in item['fact_ids']:
+                e = events[ref]
+                key = (e['category'], e.get('name') or e['label'])
+                point = dict(fact_id=ref, label=e['label'], station_m=e['start_m'],
+                             place=place(fact, e['start_m']))
+                if item['kind'] == 'repeat':
+                    prev = visits.get(key)
+                    if prev is None or point['station_m'] - prev['station_m'] < 1500:
+                        raise ValueError('再次跨越缺少相互独立的前后事件')
+                    pairs.append(dict(previous=prev, current=point))
+                visits[key] = point
+    return pairs
+
+
 def document_evidence(evidence, document_id):
     # A description chapter is not a compliance decision; avoid asking the model
     # to treat unrelated JSON findings as statements in that document.
     if document_id == 'description':
-        return {k:evidence[k] for k in ('schemes','presentation') if k in evidence}
+        scoped={k:evidence[k] for k in ('schemes','presentation') if k in evidence}
+        if evidence.get('recommended_scheme_id'):
+            scoped['schemes']=[s for s in scoped['schemes'] if s['id']==evidence['recommended_scheme_id']]
+        return scoped
     if document_id.startswith('route_compliance_'):
         sid=list(evidence.get('compliance',{}))[int(document_id.rsplit('_',1)[1])]
         return {'schemes':[x for x in evidence['schemes'] if x['id']==sid],
@@ -124,19 +151,19 @@ def review_reports(config, out, retry_ids=None):
     compliance=out/'agents/route_compliance/result.json'
     evidence={'schemes':[{'id':s['id'],'name':s['name'],'metrics':s['metrics'],
                           'administrative_profile':s.get('administrative_profile',{}),'counties':s['counties'],'villages':s.get('villages',[]),'admin_complete':s['admin_complete'],
-                          'segments':segment_evidence(s),'terrain':s.get('terrain',[]),'physical_parallel':s.get('physical_parallel',[]),
-                          'design_profile':s.get('design_profile',{}), 'shared_ends':s.get('shared_ends',{}),
+                          'segments':segment_evidence(s),'terrain':s.get('terrain',[]),'nearby_landmarks':s.get('nearby_landmarks',[]),'physical_parallel':s.get('physical_parallel',[]),
+                          'turns':s.get('turns',[]),'departure_direction':s.get('departure_direction'),'endpoint_sites':s.get('endpoint_sites',{}),'design_profile':s.get('design_profile',{}), 'shared_ends':s.get('shared_ends',{}),
                           'area_totals':area_totals(s['events']),
                           'display_values':{'description_length_km':f"{s['metrics']['length_m']/1000:.1f}",
                                             'description_straight_km':f"{s['metrics']['straight_distance_m']/1000:.1f}",
-                                            'description_tortuosity':f"{s['metrics']['tortuosity']:.2f}",
+                                            'description_tortuosity':f"{s['metrics']['tortuosity']:.3f}",
                                             'comparison_length_km':f"{s['metrics']['length_m']/1000:.3f}",
                                             'comparison_tortuosity':f"{s['metrics']['tortuosity']:.3f}"},
-                          'events':[dict({k:e.get(k) for k in ('fact_id','label','category','start_m','end_m','length_m','relation','tunnel','source_uids')},tunnel_is_true=tunnel_mark(e.get('tunnel'))) for e in s['events']]}
+                          'events':[dict({k:e.get(k) for k in ('fact_id','label','category','start_m','end_m','length_m','relation','tunnel','source_uids')},tunnel_is_true=tunnel_mark(e.get('tunnel')),start_place=place(s,e['start_m'])) for e in s['events']]}
                          for s in facts['schemes']]}
     if config.get('report_style')=='reference':
-        for item in evidence['schemes']:item.pop('terrain',None)
         evidence['presentation']={'style':'reference','scope':'正文按参考报告介绍主要道路、电力线、铁路、河流和生态范围；普通乡道、小路、技术明细留在JSON/CSV，正文无需逐项复述。crossings中presentation_included=false的事件不计入正文主要跨越数；同图幅可涵盖多个临近事件，不代表同一工程跨越档。未在正文重复辅助指标或每个事件不是事实错误。'}
+    evidence['recommended_scheme_id']=facts.get('recommendation',{}).get('recommended_scheme_id')
     if comparisons.exists():
         result=read_json(comparisons)
         redlines={sid:{'all_redline_union_m':row['ecological_redline_length_m'],
@@ -145,20 +172,50 @@ def review_reports(config, out, retry_ids=None):
         evidence['comparison']={'redline_lengths_by_scheme':redlines,'duplicate_geometries':facts.get('comparison',{}).get('duplicate_geometries',[]),'matrix':result['matrix'],'recommendation':result['recommendation'],'specialists':result.get('specialists',{}),'coverage':result.get('coverage',[])}
     if compliance.exists():
         result=read_json(compliance)
-        evidence['compliance']={k:{'status':v['status'],'checks':v['checks'],
+        evidence['compliance']={k:{'status':v['status'],'checks':v['checks'],'redline':v.get('redline',{}),
                                     'missing':v['missing'],'agreements':v['agreements'],
                                     'demolition':v['demolition'],'forestry':v['forestry'],'ecology_opinion':v.get('ecology_opinion'),
                                     'ecology':v.get('ecology',[]),'ecology_context':v.get('ecology_context',[]),'crossings':v['crossings']}
-                                for k,v in result['schemes'].items()}
+                                for k,v in result['schemes'].items() if result.get('selection') not in result['schemes'] or k==result['selection']}
+    if evidence['recommended_scheme_id']:
+        # Keep every original measurement on disk. Limit the review request to
+        # facts behind printed sections so 3–6 alternatives fit in context.
+        from .presentation import published_crossing
+        for item in evidence['schemes']:
+            item['events']=[e for e in item['events'] if published_crossing(e) or e['relation']=='traverse']
+            for turn in item['turns']:
+                turn.pop('excluded',None)
+                turn['turn_place']=place(item,turn['start_m'])
+                turn['objects']=[dict({k:o.get(k) for k in ('label','side','basis','source_uid','station_m','distance_m','chord_inside_m','short_chord_inside_m')},
+                    approach_side=o.get('incoming',{}).get('side'),departure_side=o.get('outgoing',{}).get('side'))
+                    for o in turn['objects'] if 'selected_uid' not in turn or o['source_uid']==turn['selected_uid']]
+            if item['id']!=evidence['recommended_scheme_id']:
+                for key in ('turns','events','segments','area_totals','villages','shared_ends','physical_parallel','nearby_landmarks','terrain'):
+                    item.pop(key,None)
+        evidence.get('comparison',{}).pop('coverage',None)
+        for value in evidence.get('compliance',{}).values():
+            value['crossings']=[{k:e.get(k) for k in ('label','category','admin_location','start_m','design','angle_status')}
+                                for e in value['crossings'] if e.get('presentation_included')]
+            value['checks']=[dict(topic=e['topic'],status=e['status']) for e in value['checks'] if e['status']=='conflict']
+            value['missing']=[issue for issue in value['missing'] if '_CROSS_' not in issue]
     modes=read_json(out/'narrative.json')
+    from .route_writer import validate_draft
+    for fact,item in zip(facts['schemes'], evidence['schemes']):
+        draft=modes[fact['id']]
+        if draft.get('candidates'):
+            validate_draft(draft)
+            if fact['id']==evidence['recommended_scheme_id']:
+                from .route_detail import cited_details
+                item.update(cited_details(fact,draft))
+                item['repeat_crossings']=repeat_evidence(fact, draft)
     expected = [s.get('name') for s in config['schemes']]
     names = [s['name'] for s in facts['schemes']]
     names_ok = names == expected if all(expected) else set(names) == {'北方案','南方案'}
     checks=[{'check':'all_named_schemes','passed':len(names)>=2 and len(set(names))==len(names) and names_ok},
-            {'check':'description_real_model','passed':all(v['mode']=='llm_constrained' for v in modes.values()) if config.get('llm',{}).get('enabled') else True}]
+            {'check':'description_real_model','passed':all(v['mode'] in ('llm_authored','llm_constrained') for v in modes.values()) if config.get('llm',{}).get('enabled') else True}]
     if comparisons.exists():
         r=read_json(comparisons)
-        checks.append({'check':'comparison_real_model','passed':r['model']['mode']=='llm_constrained' and all(v['mode']=='llm_constrained' for v in r['descriptions'].values()) if config.get('llm',{}).get('enabled') else True})
+        checks.append({'check':'comparison_real_model','passed':r['model']['mode']=='llm_constrained' and all(v['mode'] in ('llm_authored','llm_constrained') for v in r['descriptions'].values()) if config.get('llm',{}).get('enabled') else True})
     if compliance.exists():
         r=read_json(compliance)
         checks.append({'check':'compliance_real_model','passed':all(v['model']['mode']=='llm_constrained' for v in r['schemes'].values()) if config.get('llm',{}).get('enabled') else True})
@@ -178,11 +235,16 @@ def review_reports(config, out, retry_ids=None):
         with ZipFile(path) as archive:
             xml=archive.read('word/document.xml').decode()
         section_ok=all(section in headings for section in document['sections'])
+        winner = evidence.get('recommended_scheme_id')
+        if winner in modes and document['id'].startswith(('description','route_comparison','assembly')):
+            chapter = ''.join(headings.split())
+            checks.append({'check':document['id']+'_shared_description',
+                           'passed':all(''.join(p['text'].split()) in chapter for p in modes[winner]['paragraphs'])})
         checks.append({'check':document['id']+'_sections_and_fonts','passed':section_ok and '宋体' in xml and 'Times New Roman' in xml})
         pdf_path=path.with_suffix('.pdf');pdf=pymupdf.open(pdf_path)
         actual_text='\n'.join(page.get_text() for page in pdf)
         checks.append({'check': document['id']+'_pdf_relation_terms',
-                       'passed': '交叉' not in ''.join(actual_text.split())})
+                       'passed': not internal_text(actual_text)})
         record={'id':document['id'],'docx':str(path),'pdf':str(pdf_path),'pages':len(pdf),
                 'docx_sha256':file_hash(path),'pdf_sha256':file_hash(pdf_path),'tables':len(doc.tables)}
         documents.append(record)
@@ -202,7 +264,7 @@ def review_reports(config, out, retry_ids=None):
         if config.get('llm',{}).get('enabled'):
             text_limit = config.get('quality_review',{}).get('max_tokens',config['llm'].get('max_tokens',3000))
             jobs.append({'id':document['id']+'_text','kind':'text','config':dict(config['llm'],_purpose='review_text',max_tokens=text_limit),
-                'messages':[{'role':'system','content':'你是输电线路报告事实校对员。仅核对提供的证据和成稿，不补造业务事实。正文长度保留0.1km、曲折系数2位小数，比较表分别3位小数；精确显示值见display_values，正常四舍五入不是错误。每个方案按自身id核查。区段起点属地见该方案segments.start_areas。比选表红线总长核对该方案all_redline_union_m，具名范围分别核对by_feature_name_union_m。生态等单个范围的段数和累计长度按area_totals核对，该字段由程序对全部同名穿越事件的里程区间取并集计算，并提供完整intervals和fact_ids。共线路段仍属于各自方案的全线路径，不能从各方案累计值中扣除。分段长度及平行长度也保留0.1km。缺照片、复函、拆迁调查等明确写为待补是正确行为。返回纯JSON：{"verdict":"pass或needs_review","issues":[{"severity":"blocking或minor","description":"具体矛盾及位置"}],"summary":"简述"}。自然语言内部引用只能用中文「」或不加引号，不能有未转义的英文双引号。只判断document_text中的实际陈述，evidence中的JSON键值不是成稿原文。校对报告是否如实记录风险，不负责批准路线；报告包含真实规则冲突不是报告写错。若正文已指出具体对象、里程、角度和未满足规则，即为已披露；不要求在每一张表重复披露，也不能因方案有冲突而要求从比较表删掉它。表中列出对象不等于声称其合规。每条blocking必须说明成稿哪句错误陈述与哪项证据相反，不能把已如实描述的风险自身列为blocking。已明确披露为需复核的规则冲突不等于成稿错误，不得要求擅自改成已合规或正式否决；未披露而冒称无冲突才是错误。只有证据冲突、错误数值、冒称已批准才是blocking。无实质问题时issues必须为空数组，正确、一致、允许的取整不得列为问题。'},
+                'messages':[{'role':'system','content':'你是输电线路报告事实校对员。仅核对提供的证据和成稿，不补造业务事实。路径正文和合规仅展示推荐方案，比选表列全方案。篇末路径长度与直线距离取一位小数，曲折系数和比选长度取三位。首末位置依据endpoint_sites及行政区，经确认的start_terminal和end_terminal优先于地物名称。沿线高低点看design_profile.elevation的highest_place和lowest_samples，风冰区看weather_zones.layers和by_county，县区长度按counties取两位小数。terrain列出山谷，nearby_landmarks只支持在最近位置按side从地物一侧经过，不代表避让。physical_parallel仅支持对应起止区段大致平行。再次跨越按repeat_crossings的previous和current核对两处里程、村名与地物，同一处双幅路面的两条记录和隧道不另计。同一村可能多次进出，逐个跨越点按events.start_place和对应起始里程所在的行政区间判断，转角按turns.turn_place判断。side为实际线路位于地物的方位，只有shortcut支持描述绕行，转前、转后方位分别为approach_side、departure_side。continuation和nearby只支持按station_m在最近位置侧向经过，不能推断设计意图。正文不逐项列出里程、次数、隧道、并行线统计和内部规则提示。以线路实际进入的敏感区、穿越长度和各专项结论为准。红线总长度使用all_redline_union_m，分项用by_feature_name_union_m，湿地公园等名称未含红线字样的对象也可能属于红线。返回纯JSON：{"verdict":"pass或needs_review","issues":[{"severity":"blocking或minor","description":"具体矛盾及位置"}],"summary":"简述"}。自然语言内部引用只能用中文「」或不加引号，不能有未转义的英文双引号。只判断document_text中的实际陈述，evidence中的JSON键值不是成稿原文。校对报告是否如实记录风险，不负责批准路线；报告包含真实规则冲突不是报告写错。不要求披露内部规则、跨越角阈值或复核用语。客观写明穿越对象并非宣告合规。只有证据冲突、错误数值、冒称已批准才是blocking。无实质问题时issues必须为空数组，正确、一致、允许的取整不得列为问题。'},
                             {'role':'user','content':__import__('json').dumps({'evidence':document_evidence(evidence,document['id']),'document_text':actual_text},ensure_ascii=False)}]})
         if config.get('quality_review',{}).get('vision') and config.get('vlm',{}).get('enabled'):
             for n,page in enumerate(pdf):

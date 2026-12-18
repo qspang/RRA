@@ -24,8 +24,13 @@ DELIVERY_NAMES = {
 def route_documents(job):
     routes = job.get('routes') or []
     if routes and all(r.get('name') for r in routes):
-        return {r['id']:r['name'] for r in routes}
-    return {'upper':'北方案','lower':'南方案'}
+        names={r['id']:r['name'] for r in routes}
+    else:
+        names={'upper':'北方案','lower':'南方案'}
+    chosen=job.get('recommended_scheme_id')
+    if chosen in names:
+        return {chosen:names[chosen]}
+    return names
 
 
 def job_groups(job):

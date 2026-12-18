@@ -216,3 +216,26 @@ def test_relation_depends_on_feature_as_well_as_geometry():
     text = candidates(facts, dict(start_name='起点', end_name='终点'))[0]['text']
     assert '跨越甲河' in text and '穿越乙区' in text and '临近丙路' in text
     assert '占用' not in text and '交叉' not in text
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_crossing_uses_local_route_number_and_source_even_for_same_named_road(reverse):
+    road = []
+    for x, uid, number in [(2, 'first', 'G235'), (2.5, 'second', 'G235/S222')]:
+        item = feature(uid, LineString([(x, -2), (x, 2)]), name='新海线', category='国道')
+        item.update(label=f'新海线（{number}）', name_source=uid)
+        road.append(item)
+    hits = crossings(LineString([(0, 0), (10, 0)]), catalog(road[::-1] if reverse else road))
+    assert [(h['label'], h['source_uids'], h['name_source']) for h in hits] == [
+        ('新海线（G235）', ['first'], 'first'),
+        ('新海线（G235/S222）', ['second'], 'second'),
+    ]
+
+
+def test_same_named_waterbody_keeps_fragments_in_current_traverse_only():
+    def strip(x1, x2):
+        return Polygon([(x1, -1), (x2, -1), (x2, 1), (x1, 1)])
+    cat = catalog([feature(uid, strip(a, b), '甲江', '通航河流')
+                   for uid, a, b in [('a', 1, 3), ('b', 3, 4), ('c', 6, 8)]])
+    hits = crossings(LineString([(0, 0), (10, 0)]), cat)
+    assert [h['source_uids'] for h in hits] == [['a', 'b'], ['c']]

@@ -196,6 +196,9 @@ class JobManager:
                          'completed' if code==0 and progress.get('stage')=='completed' else 'review_required' if code==2 else 'failed')
             if state['status']=='failed':
                 state['failure_reason'] = progress.get('error') or f'报告进程退出（退出码 {code}），请查看任务日志。'
+            selection=folder/'output/recommendation.json'
+            if selection.is_file():
+                state['recommended_scheme_id']=read_json(selection)['recommended_scheme_id']
             generation = folder/'output/route_generation.json'
             if state.get('source') == 'planner' and generation.is_file():
                 result = read_json(generation)

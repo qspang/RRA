@@ -78,8 +78,8 @@ git log -1 --oneline
 
 | 负责板块 | 页面目录（相对 RRA 根目录） | 生成内容与业务规则 |
 | --- | --- | --- |
-| 路径描述 · 3.3.1、3.3.2 | `Workbench/modules/description/` | `RoadDescription/report_agents/route_description/`；走向、地物叙述和排版还涉及 `RoadDescription/road_description/` 下的 `narrative.py`、`chapter_template.py` 和 `document.py`。 |
-| 方案比选 · 3.3、3.3.3 | `Workbench/modules/comparison/` | `RoadDescription/report_agents/route_comparison/` 维护指标、比较表和结论。 |
+| 路径描述 · 3.3.1 推荐路径 | `Workbench/modules/description/` | `RoadDescription/report_agents/route_description/`；走向、地物叙述和排版还涉及 `RoadDescription/road_description/` 下的 `narrative.py`、`chapter_template.py` 和 `document.py`。 |
+| 方案比选 · 3.3、3.3.2 | `Workbench/modules/comparison/` | `RoadDescription/report_agents/route_comparison/` 维护指标、比较表和结论。 |
 | 路径合规 · 3.4.8 至 3.4.11、3.5 | `Workbench/modules/compliance/` | `RoadDescription/report_agents/route_compliance/` 维护专题核查、证据和配图。 |
 | 协议征询函 | `Workbench/modules/letters/` | `ConsultationLetters/dist/letter-rules.mjs` 维护行文规则，`ConsultationLetters/backend/` 负责起草和导出。 |
 

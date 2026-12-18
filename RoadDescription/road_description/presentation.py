@@ -26,3 +26,39 @@ def crossing_scenes(events,max_span_m=1800):
         if not groups or e['start_m']-groups[-1][0]['start_m']>max_span_m:groups.append([])
         groups[-1].append(e)
     return groups
+
+
+def published_crossing(event):
+    """Underground sections do not establish an overhead crossing."""
+    from .facts import tunnel_mark
+    marks=event.get('tunnel')
+    if not isinstance(marks,list):marks=[marks]
+    return (major_event(event) and event.get('tunnel_status')!='tunnel'
+            and not any(tunnel_mark(mark) is True for mark in marks))
+
+
+def has_title(event):
+    return bool(event.get('name') or event['label']!=event['category'])
+
+
+def crossing_names(events):
+    from .route_story import engineering_name
+    named={e['category'] for e in events if has_title(e)}
+    return list(dict.fromkeys(engineering_name(e['label']) for e in events
+                              if has_title(e) or e['category'] not in named))
+
+
+def crossing_rows(events):
+    """Keep the place tied to its own object, including unnumbered roads."""
+    from .route_story import engineering_name
+    places = {}
+    for event in events:
+        if not event['presentation_included']:
+            continue
+        title = engineering_name(event['label']) if has_title(event) else '—'
+        group = places.setdefault((event['category'], title), {})
+        location = event.get('admin_location')
+        if location:
+            group[location.split('、')[-1]] = None
+    return [[category, title, '、'.join(names) or '—']
+            for (category, title), names in places.items()]

@@ -1,6 +1,6 @@
 {
-  "pages": 48,
-  "status": "review_required",
+  "pages": 13,
+  "status": "completed",
   "source": "supplied_kml",
   "routes": [
     {
@@ -17,24 +17,25 @@
   "artifacts": [
     {
       "file": "图3.3-1_区域高亮.jpg",
-      "sha256": "f71d3e773282319855d405ca31cac1469fe2dd2dc151b60341354aeb6dc2fa9b"
+      "sha256": "8aa3d6837bd236429bd189a1725e7c71c3fbf126c0e40ed8be2510e3166d520e"
     },
     {
       "file": "大埔南北候选路径综合分析.docx",
-      "sha256": "3636458243faf2f25faf72c9604dde3a840187440340d24c58eda08105f19bf9"
+      "sha256": "7081199eb7a5f25cda4bd56a8b94a110b56846f4bd1505c5eadc96f60fc58fb8"
     },
     {
       "file": "大埔南北候选路径综合分析.pdf",
-      "sha256": "8627da9dfdceee23a93cd3335a038797be597c004b936a31eba3b8920bde1b0e"
+      "sha256": "9a4e68ea587b5e92776c1366d4928d0753388da462fa9fbf471b927ecaf09fd9"
     }
   ],
-  "generated_on": "2026-11-25",
+  "generated_on": "2026-12-18",
   "basemap": "vector",
-  "model_id": "claude-sonnet-4-6",
+  "model_id": "glm-5.3-flash",
   "review": {
-    "status": "needs_review",
-    "checks": 106,
-    "failed": 45,
-    "blocking": 1
-  }
+    "status": "passed",
+    "checks": 34,
+    "failed": 0,
+    "blocking": 0
+  },
+  "recommended_scheme": "南方案"
 }

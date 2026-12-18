@@ -12,8 +12,6 @@ from PIL import Image
 from pyproj import Transformer
 from shapely.geometry import LineString, box
 
-from .facts import line_parts
-from .presentation import representative_events
 
 
 FONT='/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc'
@@ -94,7 +92,7 @@ def thematic_style(category):
     return None
 
 
-def draw_map(catalog,schemes,path,title,bounds=None,focus=None,key='',cache=None,overview=False,show_local_roads=False):
+def draw_map(catalog,schemes,path,title,bounds=None,focus=None,key='',cache=None,overview=False,show_local_roads=False,landmarks=None):
     key=key or getattr(catalog,'basemap_key','')
     cache=getattr(catalog,'basemap_cache',None) or cache
     routes=[LineString(s['path']) for s in schemes]
@@ -167,7 +165,7 @@ def draw_map(catalog,schemes,path,title,bounds=None,focus=None,key='',cache=None
                     arrowprops=dict(arrowstyle='-',color=thematic_style(f['category'])['color'],lw=1),zorder=9)
                 area_labels.append({'uid':f['uid'],'label':f['label'],'category':f['category']})
     route=routes[0]
-    for text,p in [('起点',route.coords[0]),('终点',route.coords[-1])]:
+    for text,p in [('起点' if landmarks is None else '段首',route.coords[0]),('终点' if landmarks is None else '段末',route.coords[-1])]:
         if window.contains(__import__('shapely').geometry.Point(p)):
             ax.scatter(*p,s=28,color='#222',zorder=8)
             ax.annotate(text,p,xytext=(5,8),textcoords='offset points',fontsize=9,
@@ -206,6 +204,12 @@ def draw_map(catalog,schemes,path,title,bounds=None,focus=None,key='',cache=None
     ax.annotate('',xy=tip,xytext=base,arrowprops=dict(arrowstyle='-|>',color='#333'),zorder=10)
     ax.text(tip[0],tip[1]+.015*height,'N',ha='center',fontsize=10,
             bbox=dict(facecolor='white',edgecolor='none',alpha=.8),zorder=10)
+    for point,label in landmarks or []:
+        px,py=point
+        offset=-17 if py>(y0+y1)/2 else 12
+        ax.scatter(px,py,s=15,color='#263a55',zorder=9)
+        ax.annotate(label,point,xytext=(0,offset),textcoords='offset points',fontsize=9,
+                    ha='center',color='#14365c',bbox=dict(facecolor='white',edgecolor='none',alpha=.9),zorder=10)
     scale=10**math.floor(math.log10((x1-x0)/5))
     if scale*2<(x1-x0)/5:scale*=2
     sx=x0+(x1-x0)*.04;sy=y0+(y1-y0)*.07
@@ -250,7 +254,30 @@ def generate_figures(catalog,facts,out,key=''):
         key = ''
         catalog.basemap_key = ''
     for scheme in facts['schemes']:
-        chosen=representative_events(scheme['events']) if compact else list(scheme['events'])+list(scheme.get('terrain',[]))
+        if compact or 'turns' in scheme:
+            from .route_story import route_entries,place
+            from shapely.ops import substring
+            route=LineString(scheme['path'])
+            scheme['figure_ids']=[]
+            for i,leg in enumerate(route_entries(scheme,{}),1):
+                start,end=leg['start_m'],leg['end_m']
+                piece=substring(route,start,end)
+                markers=[]
+                for t in scheme.get('turns',[]):
+                    if t['fact_id'] not in leg['fact_ids']:continue
+                    point,label=t['xy'],place(scheme,t['start_m'])
+                    if label and all(label!=n and math.dist(point,p)>(end-start)*.16 for p,n in markers):
+                        markers.append((point,label))
+                a,b=place(scheme,start),place(scheme,end-.01)
+                title=f"{scheme['name']}  {a}至{b}段" if a and b and a!=b else f"{scheme['name']}路径走向（{i}）"
+                item=draw_map(catalog,[dict(scheme,path=list(piece.coords))],out/f"{scheme['id']}_{i}.png",title,
+                              overview=True,key=key,cache=out/'tiles',landmarks=markers)
+                item.update(id=f"{scheme['id']}_IMG{i}",scheme_id=scheme['id'],fact_ids=[leg['id']],
+                            segment_id=leg['id'],route_section=True)
+                scheme['figure_ids'].append(item['id'])
+                figures.append(item)
+            continue
+        chosen=list(scheme['events'])+list(scheme.get('terrain',[]))
         for segment in ([] if compact else scheme['segments']):
             mid=(segment['start_m']+segment['end_m'])/2
             if any(abs(mid-p['start_m'])<1000 for p in chosen):continue

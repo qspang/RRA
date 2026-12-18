@@ -79,7 +79,7 @@ def question_messages(body, blocks, edits, doc):
     return [{'role':'system','content':system},{'role':'user','content':content}], evidence, partial, targets
 
 
-def interactive_call(manager, folder, kind, channel, purpose, messages, validate):
+def interactive_call(manager, folder, kind, channel, purpose, messages, validate, *, route_body=False):
     import copy
     with manager.lock:
         cfg = copy.deepcopy(manager.base.get(channel, {}))
@@ -93,7 +93,7 @@ def interactive_call(manager, folder, kind, channel, purpose, messages, validate
             return jsonify(error=f'{channel.upper()} 尚未配置完整，请检查启用开关、模型名称、API 地址和密钥。'),503
         audit['usage'] = {}
         for attempt in range(2):
-            result, usage = model_call(dict(cfg,_purpose=purpose,_job_id=folder.name),messages)
+            result, usage = model_call(dict(cfg,_purpose=purpose,_job_id=folder.name,_route_body=route_body),messages)
             for key in ('prompt_tokens','completion_tokens','total_tokens'):
                 if key in usage:
                     audit['usage'][key] = audit['usage'].get(key,0) + usage[key]

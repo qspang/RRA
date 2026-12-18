@@ -87,13 +87,15 @@ def test_reference_deduplicates_disjoint_and_overlapping_intervals_without_bridg
                    start_m=a, end_m=b) for i,(a,b) in enumerate([(100,300),(250,400),(700,800)])]
     parallel = [dict(fact_id=f'p{i}', label='乙线', has_official_name=True, start_m=a, end_m=b)
                 for i,(a,b) in enumerate([(0,300),(200,500),(800,900)])]
-    f = dict(name='北方案', events=events, physical_parallel=parallel, segments=[
+    f = dict(id='n',metrics={'length_m':1000},name='北方案', events=events, physical_parallel=parallel, segments=[
         dict(fact_id='s', start_m=0, direction='西南', length_m=1000, event_ids=[e['fact_id'] for e in events])])
     values = reference_route(f,dict(start_name='起点',end_name='终点'))
     text = ''.join(e['text'] for e in values)
-    assert text.count('甲保护区') == 1 and '共2段，累计约400米' in text
-    assert text.count('乙线') == 1 and '2段，合计约600米' in text
-    assert {e['fact_id'] for e in events+parallel} <= {k for entry in values for k in entry['fact_ids']}
+    from road_description.chapter_template import merged_intervals
+    assert merged_intervals(events)==[[100,400],[700,800]]
+    assert merged_intervals(parallel)==[[0,500],[800,900]]
+    assert text.count('甲保护区')==1 and '跨越甲保护区' in text
+    assert all(term not in text for term in ('乙线','累计','米','合计','段，'))
 
 
 def test_reference_places_images_with_evidence_and_retains_unmatched_material():

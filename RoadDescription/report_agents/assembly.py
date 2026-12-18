@@ -1,4 +1,4 @@
-"""Assemble complete reports with measured contents and both route schemes."""
+"""Assemble complete reports with measured contents and the recommended route."""
 import re
 from pathlib import Path
 import pymupdf
@@ -8,8 +8,13 @@ from road_description.terminology import report_text
 
 
 def unified_blocks(comparison, compliance):
-    """Keep 3.3 once; group both schemes under each compliance section."""
+    """Publish one selected alignment, preserving archived multi-route books."""
     blocks = list(comparison['blocks'])
+    chosen=comparison.get('recommendation',{}).get('recommended_scheme_id')
+    if chosen:
+        scheme=compliance['schemes'][chosen]
+        if compliance.get('selection')!=chosen:raise ValueError('比选与合规成稿方案不一致')
+        return blocks+scheme['blocks']
     sections = {}
     introductions = []
     conclusions = []
@@ -81,12 +86,8 @@ def assemble_all(ctx, comparison, compliance):
     if any(spec.get('name') for spec in ctx.config.get('schemes',[])):
         path = path.with_name('完整报告_多方案路径分析.docx')
     def contents(pages):
-        if ctx.config.get('route_source') == 'kml':
-            intro = [heading(ctx.config['project_title']), heading('目录'),
-                     prose(f"本册以导入的候选线为依据，自{ctx.config['start_name']}向{ctx.config['end_name']}计列里程。第3.3节比较各候选线位，第3.4.8至3.5节按专题列示各方案核查结果。")]
-            return intro + [prose(f"{title} {'·'*8} {pages.get(title, '—')}") for title in titles] + [{'type':'page_break'}]
-        return [heading('目录'), prose('本册汇总三个Agent成果：3.3包含南北路径描述与方案比选；3.4.8—3.4.11及3.5按章节分别列出南北方案核查内容。未取得的调查、设计与审批资料仍按待补处理。')] + [
-            prose(f"{title} {'·'*8} {pages.get(title, '—')}") for title in titles] + [{'type':'page_break'}]
+        return [heading(ctx.config['project_title']),heading('目录')]+[
+            prose(f"{title} {'·'*8} {pages.get(title, '—')}") for title in titles]+[{'type':'page_break'}]
     page_map = {}
     for _ in range(4):
         doc = render_document(ctx, path, contents(page_map)+blocks, '路径方案比选与合规完整报告', 1)
@@ -110,7 +111,7 @@ def assemble(ctx):
     if not opts.get('enabled'):return None
     comparison=read_json(ctx.output/'route_comparison/result.json')
     compliance=read_json(ctx.output/'route_compliance/result.json')
-    chosen=opts.get('scheme_id') or comparison['recommendation'].get('recommended_scheme_id')
+    chosen=comparison['recommendation'].get('recommended_scheme_id') or opts.get('scheme_id')
     if chosen and chosen not in compliance['schemes']:raise ValueError('整册选择的方案无合规报告')
     schemes=[chosen] if chosen else list(compliance['schemes'])
     if opts.get('include_candidate_books') is False:schemes=[]
@@ -120,8 +121,7 @@ def assemble(ctx):
         blocks=comparison['blocks']+result['blocks']
         sections=[b['text'] for b in blocks if b['type']=='heading' and re.match(r'^3\.\d',b['text'])]
         def contents(pages):
-            return [heading('目录'),prose('本册包含完整方案比选与'+result['name']+'合规章节。'+
-                    ('按指定或已确认意见选择该方案编册；结论以正文证据状态为准。' if chosen else '本册为该候选方案的核查稿，尚未确定正式推荐方案。'))]+[
+            return [heading(ctx.config['project_title']),heading('目录')]+[
                     prose(f"{text} {'·'*8} {pages.get(text,'—')}") for text in sections]+[{'type':'page_break'}]
         path=out/(result['name']+'_路径方案与合规整册.docx')
         doc=render_document(ctx,path,contents({})+blocks,'路径方案与合规整册',1)
@@ -136,5 +136,5 @@ def assemble(ctx):
         doc.update(scheme_id=sid,contents=page_map);documents.append(doc)
     documents.append(assemble_all(ctx, comparison, compliance))
     result={'status':'draft_pending_evidence','documents':documents,'selected_scheme':chosen,
-            'sections':[*[f'3.3.{i+1}' for i in range(len(compliance['schemes'])+1)],'3.4.8','3.4.9','3.4.10','3.4.11','3.5']}
+            'sections':[*[f'3.3.{i+1}' for i in range(2 if chosen else len(compliance['schemes'])+1)],'3.4.8','3.4.9','3.4.10','3.4.11','3.5']}
     write_json(out/'result.json',result);return result

@@ -100,20 +100,19 @@ def run(config_path,plan=False,description_only=False):
             extracted.append(extract_facts(chosen,catalog,config,item['id']))
             response_provenance.append({'source':str(target/'response.json'),'plan_run_id':response.get('plan_run_id'),
                                         'scheme_id':chosen.get('id'),'request':str(target/'request.json')})
-        if config.get('report_style') == 'reference':
-            from types import SimpleNamespace
-            from shapely.geometry import LineString
-            from report_agents.common.gis import elevation
-            from report_agents.common.environment import weather_zones
-            context = SimpleNamespace(root=root, catalog=catalog, options=config.get('agents', {}), cache={})
-            for scheme in extracted:
-                heights = elevation(context, LineString(scheme['path']))
-                scheme['design_profile'] = {
-                    'elevation': {k:v for k,v in heights.items() if k != 'profile'},
-                    'weather_zones': weather_zones(context, scheme),
-                }
         pair=label_schemes(extracted, config['schemes'])
-        facts={'project':config['project_title'],'schemes':extracted,'comparison':pair,
+        from report_agents.common.context import load_context
+        from report_agents.common.selection import select_route
+        from report_agents.common.gis import scheme_measurements
+        from report_agents.common.specialists import description_profile
+        context=load_context(config_path,catalog=catalog,measured_routes={s['id']:s for s in extracted})
+        decision=select_route(context)
+        for scheme in extracted:
+            measured=scheme_measurements(context,scheme)
+            scheme['design_profile']=description_profile(context,scheme,measured)
+        write_json(out/'recommendation.json',decision)
+        print('[路径比选]',decision['text'],flush=True)
+        facts={'project':config['project_title'],'schemes':extracted,'comparison':pair,'recommendation':decision,
                'provenance':catalog.provenance,'planning':response_provenance,
                'draft':True,'model_configured':bool(config.get('llm',{}).get('enabled'))}
         write_json(out/'route_facts.json',facts)
@@ -137,6 +136,19 @@ def run(config_path,plan=False,description_only=False):
         drafted=parallel_map(lambda s:compose(s,config),facts['schemes'],config.get('llm',{}).get('max_concurrency',15))
         narratives={s['id']:n for s,n in zip(facts['schemes'],drafted)}
         write_json(out/'narrative.json',narratives)
+        context.cache['description_narratives']=narratives
+        from .avoidance import write_turn_audit
+        write_turn_audit(out,facts,narratives)
+        import csv
+        with (out/'沿线地标依据.csv').open('w',encoding='utf-8-sig',newline='') as stream:
+            writer=csv.writer(stream)
+            writer.writerow(['方案','事实ID','沿线里程m','所在村','附近地物','线路相对方位','最近距离m','地物ID'])
+            for scheme in facts['schemes']:
+                marks=scheme.get('nearby_landmarks',[])
+                for mark in marks:
+                    writer.writerow([scheme['name'],mark['fact_id'],round(mark['station_m'],1),mark['place'],
+                                     mark['label'],mark['side'],round(mark['distance_m'],1),mark['source_uid']])
+                print(f"[沿线地标] {scheme['name']} 选用 {len(marks)} 处，最近点和方位见沿线地标依据.csv。",flush=True)
         stage('rendering')
         template=root/'templates/route_description_v1.docx'
         if not template.exists():
@@ -152,7 +164,6 @@ def run(config_path,plan=False,description_only=False):
             'scope':'按导入的各方案线位独立进行GIS核查' if config.get('route_source')=='kml' else '路径通过当前规划模型校核；不代表已经完成全部实际直线塔定位或专业审批',
             'font_note':'DOCX指定宋体/Times New Roman；本机预览可能由Noto Serif CJK/Liberation Serif替代，需在安装原字体的Word中确认。'}
         write_json(out/'validation.json',validation)
-        import csv
         with (out/'跨越与地物事件.csv').open('w',encoding='utf-8-sig',newline='') as stream:
             writer=csv.writer(stream);writer.writerow(['方案','事实ID','起始里程m','结束里程m','地物名称/类别','关系','原始ID','名称字段'])
             for s in facts['schemes']:
@@ -173,9 +184,6 @@ def run(config_path,plan=False,description_only=False):
         if config.get('agents', {}).get('enabled') and not description_only:
             stage('running_agents')
             from report_agents.runner import run_agents
-            from report_agents.common.context import load_context
-            measured = {s['id']: s for s in extracted} if config.get('route_source') == 'kml' else None
-            context = load_context(config_path, catalog=catalog, measured_routes=measured)
             state['agents'] = run_agents(config_path,description_ready=True,context=context)
         write_json(out/'model_calls.json',telemetry())
         if config.get('quality_review',{}).get('enabled') and not description_only:

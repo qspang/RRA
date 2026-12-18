@@ -8,26 +8,26 @@
 
 | Agent | 独立目录 | 章节与职责 |
 | --- | --- | --- |
-| 路径描述 `route_description` | [说明](report_agents/route_description/README.md) | 3.3.1 北方案、3.3.2 南方案；长度、走向、经过区域与主要跨越 |
-| 方案比选 `route_comparison` | [说明](report_agents/route_comparison/README.md) | 3.3 总体方案、各方案描述及综合对比（双方案为 3.3.3，三方案为 3.3.4）；独立扩展插件 |
+| 路径描述 `route_description` | [说明](report_agents/route_description/README.md) | 3.3.1 推荐方案路径，按沿线地点、折向、避让和主要跨越组织正文 |
+| 方案比选 `route_comparison` | [说明](report_agents/route_comparison/README.md) | 3.3 总体方案、3.3.1 推荐方案路径、3.3.2 综合技术经济比较 |
 | 路径合规 `route_compliance` | [说明](report_agents/route_compliance/README.md) | 3.4.8—3.4.11、3.5；地物关系、专项资料及停电相关分析 |
 
 `report_agents/assembly.py` 负责合成完整章节，不是第四个 Agent。当前是确定的工具流程结合 LLM 叙述与 VLM 审阅；模型不自行替代 GIS 测量、工程审批或任意决定工具调用顺序。
 
 ## 查看结果
 
-本机最近完成的工作台合册见 `outputs/最近成稿/完整报告.pdf`，同目录有 Word、描述、比选与各方案合规分册。该目录是共享的便捷入口，待复核任务只发布至自己的任务目录。交接某个案例时，请使用 `outputs/workbench_jobs/<任务编号>/成稿/` 下的实际文件，其他案例或后续重试不会改写这份成果。网页顶部可直接打开合册、下载 Word，或展开「在线阅读合册」。历史任务按日期、项目名和状态切换。目录和旧实验复现命令见[输出目录说明](outputs/README.md)。
+本机最近完成的工作台合册见 `outputs/最近成稿/完整报告.pdf`，同目录有 Word、描述、比选与推荐方案合规分册。该目录是共享的便捷入口，待复核任务只发布至自己的任务目录。交接某个案例时，请使用 `outputs/workbench_jobs/<任务编号>/成稿/` 下的实际文件，其他案例或后续重试不会改写这份成果。网页顶部可直接打开合册、下载 Word，或展开「在线阅读合册」。历史任务按日期、项目名和状态切换。目录和旧实验复现命令见[输出目录说明](outputs/README.md)。
 
 [仓库样例 PDF](outputs/latest/大埔南北候选路径综合分析.pdf) · [Word](outputs/latest/大埔南北候选路径综合分析.docx) · [案例说明](outputs/latest/README.md)
 
-仓库仅保留这一套 48 页大埔 KML 合成样例。普通乡道的细碎事件不逐项铺满正文；`report_style: "reference"` 按参考章节选取主要对象和代表性截图，完整事件留在运行产生的 JSON/CSV 中。
+仓库仅保留这一套 13 页大埔 KML 合成样例。普通乡道的细碎事件不逐项铺满正文；`report_style: "reference"` 按参考章节选取主要对象和代表性截图，完整事件留在运行产生的 JSON/CSV 中。
 
 ## 先选入口
 
 | 手上有什么 | 从哪里开始 | 需要运行的服务 |
 | --- | --- | --- |
-| 只想看成品 | 打开上面的 48 页 PDF 或 Word | 直接阅读文件 |
-| 已有多条线路 KML 或 JSON | 在工作台选择工程并点「导入多方案」，生成路径描述、比选、各方案合规分册及合册 | 单端口工作台；需要本地地图快照。重新求解路线时才需要规划器 |
+| 只想看成品 | 打开上面的 13 页 PDF 或 Word | 直接阅读文件 |
+| 已有多条线路 KML 或 JSON | 在工作台选择工程并点「导入多方案」，生成路径描述、比选、推荐方案合规分册及合册 | 单端口工作台；需要本地地图快照。重新求解路线时才需要规划器 |
 | 只有起终点，希望计算两条路线 | 按下文“先启动路径规划系统”运行 `opt_v56`，再用本仓库的 `--plan` 入口 | 规划后端 + 报告生成端 |
 | 想改某一章、换底图或调整网页 | 按下方目录表找到对应插件、数据配置或前端模块 | 取决于开发内容 |
 
@@ -70,7 +70,7 @@ bash run.sh 11079
 
 要在另一台机器复现本次大埔报告，还需随 GIS 交接 `roaddata/cases/dapu/`。其中已整理地图快照、KML 来源记录和原初设对照材料。按 roaddata 清单放置并启用章节补充资料后，可用原始 KML 重新计算。普通新项目可直接上传覆盖范围内的一组路线。若不用在线底图，设置 `use_satellite: false`，有完整地图快照即可离线完成 GIS 分析，模型仍需网络。详见[工程数据放置清单](roaddata/README.md)。
 
-要验证模型实际参与，查看任务 `output/narrative.json` 中南、北方案的 `mode` 和 `usage`，以及 `output/agents/` 下两个插件的 `result.json`。成功使用模型组织段落时记录 `llm_constrained`。文档生成成功也可能用了模板回退，实际模型、请求状态和审阅调用可查同一任务的 `output/model_calls.json`。
+要验证模型实际参与，查看任务 `output/narrative.json` 中南、北方案的 `mode` 和 `usage`，以及 `output/agents/` 下两个插件的 `result.json`。3.3.1 的走向段均由模型撰写并通过校验时记录 `llm_authored`。原有比选结论、合规组句和历史描述任务仍可见 `llm_constrained`。文档生成成功也可能用了模板回退，实际模型、请求状态和审阅调用可查同一任务的 `output/model_calls.json`。
 
 ## 仓库目录与开发分工
 
@@ -81,9 +81,9 @@ bash run.sh 11079
 | `run_all.sh`、`run.sh` | 联合启动入口为 `run_all.sh`，旧入口 `run.sh` 也会启动账号服务。读取 `configs/config.dapu-kml.json`，任务根目录为 `outputs/workbench_jobs/`。 |
 | `configs/`、`.env.example` | 三种公开配置模板，分别用于 KML 工作台、起终点规划、仅路径描述。复制为本地配置后调整路径和模型；凭据变量名见环境模板。 |
 | `road_description/` | 共享流水线。确认路线来源看 `planner.py`、`automatic_routes.py`；地物及行政里程看 `facts.py`、`administration.py`；底图和画图看 `map_snapshot.py`、`figures.py`；模型和审阅看 `model_runtime.py`、`quality_review.py`。总入口为 `pipeline.py`。 |
-| `report_agents/route_description/` | **路径描述负责人**从 `agent.py` 进入。改 3.3.1/3.3.2 的叙述与 Word 排版，还要看共享的 `road_description/narrative.py`、`document.py`。 |
-| `report_agents/route_comparison/` | **比选负责人**修改 `agent.py`。维护两方案的指标对照、推荐依据和 3.3.3 比较表；3.3.1、3.3.2 复用公共描述逻辑。 |
-| `report_agents/route_compliance/` | **合规负责人**修改 `agent.py`。交叉跨越、停电、拆迁、林木、生态和协议按方案核查；场景配图与高程断面另见 `reference_scenes.py`、`profiles.py`。 |
+| `report_agents/route_description/` | **路径描述负责人**从 `agent.py` 进入。地物和段落顺序见 `road_description/route_story.py`，撰写及退回修改见 `route_writer.py`，总入口见 `narrative.py`，Word 排版见 `document.py`。 |
+| `report_agents/route_comparison/` | **比选负责人**修改 `agent.py`。维护各方案指标、推荐依据和 3.3.2 比较表，3.3.1 复用公共描述逻辑。 |
+| `report_agents/route_compliance/` | **合规负责人**修改 `agent.py`。主要跨越、停电、拆迁、林木、生态和协议按方案核查；场景配图与高程断面另见 `reference_scenes.py`、`profiles.py`。 |
 | `report_agents/common/` | 各插件共享的上下文、GIS 测量、专题资料、证据核查和文档组件。新增跨插件通用的测量口径优先在此维护。 |
 | `report_agents/` 顶层 | `registry.py` 注册插件，`runner.py` 调度，`assembly.py` 合册，`delivery.py` 整理交付清单；两个 `*.example.json` 演示补充调查记录和素材格式。 |
 | `../Workbench/modules/` | `description/`、`comparison/`、`compliance/` 分别维护三个路径页面的 HTML、JS、CSS。KML 导入、任务切换和共用阅读器在 `../Workbench/shared/reports/`。 |
@@ -115,8 +115,8 @@ bash run.sh 11079
 
 1. 工作台选择工程并上传同一案例的各方案线路，后端按任务建立目录，保存原文件与来源记录。
 2. 共享流水线将路线投影到工程坐标，叠加行政区、道路、电力线、河流和敏感区，形成 `route_facts.json` 和跨越事件表。智能体用这些事实组织叙述和图表。
-3. 三个插件生成单册，再按章节合成全册。以 `outputs/workbench_jobs/<任务ID>/` 为起点，`job.json` 查状态，`output/workflow.log` 查日志，`output/route1/`、`output/route2/` 等查导入记录（历史双方案为 `upper/`、`lower/`）。路径描述 Word/PDF 在 `output/` 顶层，比选在 `output/agents/route_comparison/`，各方案合规在 `output/agents/route_compliance/<方案ID>/`，综合报告在 `output/agents/assembly/`。
-4. 报告页读取 Word 中的章节、表格和内嵌图件，在 HTML 中显示。人工编辑或采用模型建议后，修订按单册和原稿哈希保存在任务的 `revisions/`，可单独导出审校版 Word/PDF，也可将描述、比选、各方案合规的正文修订合入审校合册。GIS 工程量、图件和表格沿用该次生成的版本。
+3. 三个插件生成单册，再按章节合成全册。以 `outputs/workbench_jobs/<任务ID>/` 为起点，`job.json` 查状态，`output/workflow.log` 查日志，`output/route1/`、`output/route2/` 等查导入记录（历史双方案为 `upper/`、`lower/`）。路径描述 Word/PDF 在 `output/` 顶层，比选在 `output/agents/route_comparison/`，推荐方案合规在 `output/agents/route_compliance/<方案ID>/`，综合报告在 `output/agents/assembly/`。
+4. 报告页读取 Word 中的章节、表格和内嵌图件，在 HTML 中显示。人工编辑或采用模型建议后，修订按单册和原稿哈希保存在任务的 `revisions/`，可单独导出审校版 Word/PDF，也可将描述、比选、推荐方案合规的正文修订合入审校合册。GIS 工程量、图件和表格沿用该次生成的版本。
 5. 征询函页可从当前工程版本的报告导入一个方案的 GIS 征询事项，按县区代码和地物等条件匹配已维护的单位目录，经人工核对加入协议清单。不会自动确认审批结论或虚构管理单位。
 
 ## 开发和交接入口
@@ -282,7 +282,7 @@ python -m report_agents --config configs/config.local.resolved.json --agents rou
 
 ## 历史规划案例：通过控制点复现两方案
 
-本节对应 2026 年 10 月的控制点规划案例；当前展示的 48 页案例使用外部 KML，导入步骤见上方 KML 工作台说明。下列规划参数来自其实际归档的 `upper/request.json`、`lower/request.json` 和返回的 `replay_request`，不是另选的一组演示点。
+本节对应 2026 年 10 月的控制点规划案例；当前展示的 13 页案例使用外部 KML，导入步骤见上方 KML 工作台说明。下列规划参数来自其实际归档的 `upper/request.json`、`lower/request.json` 和返回的 `replay_request`，不是另选的一组演示点。
 
 **起终点不是启动 opt_v56 服务时的参数，而是在服务启动后提交给规划接口的请求参数。** 后端按前文加载正确数据并保持运行；报告端以同一起终点、两个不同控制点分别调用两次 `POST /api/plan`，每次 `scheme_count=1`，再组合成北/南方案。
 
@@ -620,12 +620,12 @@ python tools/measure_report_run.py --config configs/config.local.resolved.json
 
 ### 报告里的线路与地物关系
 
-路径描述（3.3.1、3.3.2）、方案比选和合规分析共用 `road_description/terminology.py` 的术语规则。GIS 先判断地物类别和空间关系，配置的生成模型按同一口径组织或审校文字。
+路径描述（3.3.1）、方案比选和合规分析共用 `road_description/terminology.py` 的术语规则。GIS 先判断地物类别和空间关系，配置的生成模型按同一口径组织或审校文字。
 
 | 报告用词 | 证据和写法 |
 | --- | --- |
-| 跨越 | 线路越过道路、铁路、河流或电力线。河流即使以面图层表示，也写“跨越河流”。隧道段注明“平面投影”，实际档距和净空需设计资料确认。 |
-| 穿越 | 线路中心线进入保护区、生态红线等图示范围。有进出里程时列出区间。 |
+| 跨越 | 线路越过道路、铁路、河流或电力线。河流即使以面图层表示，也写“跨越河流”。隧道与地面线位重叠的记录留在内部事件表。 |
+| 穿越 | 线路中心线进入保护区、生态红线等图示范围。进出里程另存于事件表。 |
 | 临近 | 线路在对象附近，从范围外侧通过时可列最近平面距离。仅触及边界时注明“仅接触边界”。 |
 | 占用 | 由实际塔基、施工用地等已确认资料判定。只有线路投影或辅助筛查带时，占用情况列为待核。 |
 
@@ -635,25 +635,74 @@ python tools/measure_report_run.py --config configs/config.local.resolved.json
 
 服务启动时在终端打印 `[配置提示]`，每个任务也在自己的 `output/workflow.log` 打印所用配置。提示会列出未启用的模型、缺失的 API 地址、模型 ID、凭据变量名以及缺失的 KML 地图快照。密钥留空或用星号遮挡时，服务可启动，正文可使用模板。启用卫星图时，在 **opt_v56 进程环境**中配置 `TIANDITU_TK`；有缓存时可直接使用瓦片，在线取图失败则打印提示并使用矢量底图。
 
-公开 KML 模板将 `llm.max_concurrency` 和 `vlm.max_concurrency` 都设为 10。完整任务会审阅描述、比选、两份合规分册和合册的每一页，渲染后还需要等模型返回。日常只想先看成稿时，可在本地配置设 `quality_review.vision: false`，保留正文模型和文本审校，跳过逐页图片审阅。正式逐页验收再开启。
+公开 KML 模板将 `llm.max_concurrency` 和 `vlm.max_concurrency` 都设为 10。完整任务会审阅描述、比选、推荐方案合规分册和合册的每一页，渲染后还需要等模型返回。日常只想先看成稿时，可在本地配置设 `quality_review.vision: false`，保留正文模型和文本审校，跳过逐页图片审阅。正式逐页验收再开启。
 
 `quality_review.max_tokens` 是单次审校请求的输出上限。大埔 KML 模板为整册文本和页面审校预留 8192 Token；正文起草仍沿用各模型自己的上限。推理模型返回截断标记时，日志会报告对应上限，任务保留待复核状态。
 
 ### 初设说明书的路径描述与比选写法
 
-三个公开配置默认使用 `report_style: "reference"`。3.3.1、3.3.2 按出线、主要转向、跨越对象和接入点组织走向，村名用于定位路线转折；末段汇总长度、曲折系数、县区、已量得的高程和风冰区。相同敏感对象按中心线里程区间取并集，分开统计段数及累计长度。与同名线路平行的区段按相同口径汇总。逐次进出、逐村里程和原始 GIS 记录保留在任务的 `output/route_facts.json`。正文插图按所引用的事实对应到段落。
+每条候选线都计算地物、生成走向文字和合规分析。3.3 总图和 3.3.2 比较表保留全部候选方案，3.3.1 只展开推荐路径，3.4.8 至 3.5 也只刊登该方案。工作台保留全组导入记录。历史任务缺少推荐字段时仍能打开原有各分册。
 
-比选先给两方案全长，再按主要跨越、生态、地形、风冰、交通、拆迁及协议并列表述。若有经确认且绑定当前线位的专项资料，可在 `agents.supplemental_file` 所指文件的 `schemes.<方案ID>.specialists` 中补充 `construction`（施工）、`maintenance`（运维）、`planning`（地方规划）、`retrofit`（迁改）、`environment`（环评）和 `investment`（概算）。每项沿用 `confirmed`、`source_file`、`text` 字段。无依据的事项列为待核，正式推荐仍需专业意见。
+1. `report_agents/common/selection.py` 先读取有来源且绑定本次几何版本的专业意见。没有已确认推荐时，排除收到反对意见的方案，依次比较选线限制类型数、生态红线穿越并集长度、主要跨越对象数和线路长度。同指标按导入顺序列示。所有方案均收到反对意见时停止自动推荐。程序给出工程比选偏好，审批状态单独保存。
+2. `road_description/avoidance.py` 计算转角及地物关系，`road_description/route_story.py` 按里程串联出线、转向、跨越、绕行和行政区变化。端点优先使用明确站名或覆盖端点的具名地物，再结合县、镇、村定位。
+3. 走向段落与区段图一一对应，结尾汇总线路长度、直线距离、曲折系数、海拔、风冰及行政区。逐次跨越、隧道、并行里程和内部检查记录保存在 `output/route_facts.json`、`output/agents/route_compliance/result.json` 和各方案 CSV。`output/narrative.json` 保留每个方案的文字。`output/recommendation.json` 记录入选 ID、排序依据和候选指标。推荐字段会同步到工作台案例及合册。
+4. `road_description/terminology.py` 在生成、模型改写及人工保存时拦截内部复核提示、禁行判断、投影术语和括号次数。正文保留实际穿越的保护区，生态红线合计取并集，湿地等所属分项单独列明。
 
-改写模板用语可编辑 `templates/route_chapters.json`；地物归并及图文对应在 `road_description/chapter_template.py`。Word 样式仍由 `templates/route_description_v1.docx` 提供。
+若有经确认且绑定当前线位的专项资料，可在 `agents.supplemental_file` 所指文件的 `schemes.<方案ID>.specialists` 中补充 `construction`（施工）、`maintenance`（运维）、`planning`（地方规划）、`retrofit`（迁改）、`environment`（环评）和 `investment`（概算）。每项沿用 `confirmed`、`source_file`、`text` 字段。缺少的专题资料列入内部清单。
 
+出线和接入用语见 `templates/route_chapters.json`，图文对应见 `road_description/chapter_template.py`。本地甲方参考稿放在 `templates/references/`，不进 Git，运行时无需原稿。Word 样式仍由 `templates/route_description_v1.docx` 提供。
+
+
+### 3.3.1 如何写作和校验
+
+走向正文用“跨越”连接道路、河流、线路和面状地物。规划管控类别不作地名。底层相交记录保留在 `output/route_facts.json` 和地物事件表，比选、合规的专业指标和结论仍以量算为准。正文不能用“避让”替代实际发生的相交。
+
+每幅图对应一个自然段。首段交代起点和出线方向，后续段落用地点衔接转向和跨越。上一幅已到达同一村时，下一段直接写线路在该村的转向。短距离内连续进出同一县界时，概括为两次跨越县界。篇末单列线路长度、海拔、风冰区及行政区等实际具备的资料。
+
+- `road_description/route_story.py` 按实测里程编排每幅图的地名、转向、绕行和跨越。重复的同名或带编号跨越相隔至少 1.5 km 才写“再次跨越”，过滤隧道和邻近车道。无专名的河流、县道等不能据类别判断是同一对象。平行走线优先选有专名、连续至少 1.5 km 的最长一段。若另一段平行走线后 1 km 内又跨越该线路，且有不同村庄可定位，可再写一段。两条既有线共用一段走廊时，只用同时满足条件的重叠区间。以上距离均为报告选材参数。
+- `road_description/route_writer.py` 把按里程排列的事实和逐段底稿送给 LLM。模型返回完整中文段落，自行安排主语、行进衔接与断句。程序按顺序匹配地物、关系、地点、方位和允许的同义写法，检查额外文字、重复句首和长句。未通过的段落带着错误原因和原事实单独重写，默认最多修订两轮，由 `llm.validation_retries` 控制。没有上传客户样稿，写作要求和示例已内置。
+- `output/narrative.json` 可对照 `candidates[].outline`、离线文字 `candidates[].text`、采用的 `paragraphs[].text` 和每轮 `model_validation`。段落来源 `model` 为通过验证的模型正文，`gis` 为离线文字，`summary` 为直接取数的末段。部分段落回退时记录 `llm_partial` 和 `fallback_ids`，不能计为全模型通过。调用与费用统计见 `output/model_calls.json` 的 `route_draft` 和 `route_revision`。
+- 生成一次后，比选、合册、网页共用同一份推荐方案正文。质量检查核对分册与合册内容，并把两次跨越的位置、平行段及绕行地物一同交给校对模型。独立运行比选时若没有共用稿，会按同一套规则重新撰写。
+
+末段直接使用经量算的里程、曲折系数、海拔、风冰区及县区。高程资料完整且高差至少 100 m 时列出最高采样点所在村。缺少正式版次时只按原始图层名称说明风冰资料。甲方确认的内容可填入 `output/agents/补充资料待填写.json`，另存到任务输出目录外，通过 `agents.supplemental_file` 指向该副本。保留原 `route_geometry_hash`。每一项放在 `schemes.<方案ID>.specialists`，填 `confirmed: true`、可读取的 `source_file` 和 `text`。仅在来源文件存在、用户确认且几何版本一致时采用。确认状态由资料提供者负责，系统不自动核实附件原文。
+
+| 字段 | 填写内容 |
+| --- | --- |
+| `start_terminal`、`end_terminal` | 进出线站址、构架或间隔的准确名称，优先于地图名称 |
+| `weather_reference` | 风冰区图的正式图名及版次，数值仍从图层量取 |
+| `vegetation`、`pollution` | 已确认可直接引用的一句植被描述或带图名和污区等级的专项结论 |
+| `terrain` | 地形说明和 `records` 分段，每段含 `start_m`、`end_m`、`class`，全线覆盖才概括地形 |
+
+### 沿线地物与走向细节
+
+在 `road_description/route_detail.py` 维护所有项目共用的选材规则。每条导入线位独立量测，不依赖文件名、方位命名、方案数或预设文字长度。工作台导入、离线运行、分册和合册都使用同一份按里程排序的事实。
+
+- 沿整条线查找具名地物，直线段也参与。顶层配置 `landmark_radius_m` 默认为 1000 米，设为 0 可关闭沿线地标补充，和转角半径 `turn_radius_m` 相互独立。线路已相交、接触或已用于转角说明的同名地物不重复写成附近地标。候选相距不足 600 米时优先保留保护区、水库、公园等具名对象，其次考虑桥梁、交通枢纽、主要道路等。
+- 以实际线路与地物的最近点确定所在村和线路相对地物的方位。最近点只支持“从某地物某侧经过”，不能单凭距离写“为避让”。任务的 `output/沿线地标依据.csv` 记录入选地物、方位、距离、里程和来源编号。坐标详见 `output/route_facts.json` 的 `schemes[].nearby_landmarks`。
+- 县界两侧各取 5 米核对乡镇的上级县区。无法对应时只写县区。进站前按实际所在村组织电力线跨越。山谷只选中心线确实经过、有村名定位且连续至少 100 米的代表性区段，每条路线最多两处，避免与主要跨越重复。
+- 末段可补全线高低点、分县风冰资料和县区线路长度。仅在同一县区每次经过都完整对应同一组风冰参数时按县表述。县界不完整或分项之和与总长不符时省略分县长度。审校按 `narrative.json` 中该段的原始事实编号取证，不二次筛选。
+
+### 如何核对转角和绕行
+
+1. 依次读取线位顶点，跳过相邻重复坐标，只分析转角大于 15° 的位置。默认查找转角周围 1000 m 内的敏感面状地物。顶层配置 `turn_radius_m` 可以调整搜索半径。转角两边沿实际线位各取等长一段，单侧长度取搜索半径、前后相邻转角或端点距离中的最小值。
+2. 排除实际线路全程进入或触及的地物及同名地物。无专名的地块若在本段有同类地块被线路触及，也不表述为避开。局部线路到目标边界的最近距离超过 500 m 时跳过。无专名且仅有延长线证据的地块，距离超过 350 m 时不写经过方位。
+3. 将两端取样点直连，再把两边的取样长度各缩短 10% 重新直连。两条直连线都穿入同一地物内部超过 5 m，且实线未触及该地物，才写避让。若单侧长度大于 500 m 且未找到绕行依据，再以 500 m 和 450 m 各做一次直连，识别弯道内侧的小地块。两次必须在同一组取样中同时成立，同类地块的排除范围仍按初次取样计算。擦边、沿边和仅按原方向延伸会碰到地物，都不足以判断绕行。只有邻近证据时最多说明从哪侧经过。转前、转后方位分别按实际线路与边界的最近点计算。
+4. 每个转角最多选一个地物，优先选绕行依据充分的对象。同一地物沿线只写一次。上述距离与取样比例为程序筛选参数。“为避让”是根据转角和两次直连推断的空间关系，不代表设计单位已确认选线意图。同一无名地物类别在 500 m 内同时有避让和较弱的侧向经过证据时，正文保留避让，另一条记录保留在分析数据中。
+
+每次生成均在任务目录下保留 `output/转角与绕行依据.csv` 和 `output/route_facts.json`。前者列出各转角尝试和采用的单侧长度、采用的文字和排除原因，后者的 `schemes[].turns` 可查地物编号、方位及两次直连结果。需要看图时，在 RoadDescription 下用原任务配置和原始 GIS 数据重算。将命令中的任务 ID 替换为实际值。
+
+```bash
+.venv/bin/python tools/audit_turns.py --config "outputs/workbench_jobs/任务ID/config.json"
+```
+
+有入选地物时，工具会生成 `output/转角判读图.pdf`，推荐方案排在前面。图中的深蓝实线为实际路径，绿色为目标地物，橙色虚线和紫色点线为两次假设直连。判读图和 CSV 仅供内部查看，不并入交付报告。
 
 ### 在路径描述页提问和审校
 
-打开已生成任务的「路径描述」，选 3.3.1 或 3.3.2。「问本节内容或图件」默认读取本节已保存的正文、表格和图注；选择具体图件后，会把该图连同本节资料发给视觉模型。答复显示模型名称，可展开引用依据。问答按次处理，当前选择的章节和图片决定本次上下文。
+打开已生成任务的「路径描述」，进入 3.3.1。「问本节内容或图件」默认读取本节已保存的正文、表格和图注；选择具体图件后，会把该图连同本节资料发给视觉模型。答复显示模型名称，可展开引用依据。问答按次处理，当前选择的章节和图片决定本次上下文。
 
 需要改报告时，点「编辑此段」或「智能审校」，输入修改意见，核对建议后点「采用到编辑框」和「保存审校稿」。保存后可以直接下载本分册的审校 Word、PDF。若合册已生成，在描述、比选或合规页点击「生成审校合册」，将本任务四份分册已保存的正文修改汇入新的合册。系统按章节、南北方案和原段落核对，重新排版并核对目录页码。描述与比选对同一段的修改不一致、原稿版本变化或存在无法匹配的修订时会提示核对，不会静默丢弃改动。可在任务总览预览或下载审校合册，原稿仍可单独下载。再次修改任一分册后需重新生成。
 
-从任务总览可直接阅读各分册，工作台地址会保留任务 ID。阅读 3.3.1、3.3.2 时，可在分册与合册原稿的对应章节之间跳转。浏览器同一标签页会保留章节位置、最近一次本节问答以及编辑框中尚未保存的草稿。问答依据中若引用正文段落，点击「审校引用段落」可直接打开该段；引用图片时可打开原图。
+从任务总览可直接阅读各分册，工作台地址会保留任务 ID。阅读推荐路径时，可在分册与合册原稿的对应章节之间跳转。浏览器同一标签页会保留章节位置、最近一次本节问答以及编辑框中尚未保存的草稿。问答依据中若引用正文段落，点击「审校引用段落」可直接打开该段；引用图片时可打开原图。
 
 工作台任务下的 `revisions/assistant_calls.jsonl` 按次记录交互类型、模型配置名、耗时、状态和提供方返回的 token 用量。模型问题、段落正文和图片不会写入这份日志。报告生成阶段和逐页审阅的调用另见任务的 `output/model_calls.json`。

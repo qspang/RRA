@@ -460,7 +460,11 @@ def extract_facts(scheme, catalog, config, scheme_id):
     for z in analysis.get('wind_ice_allocation', []):
         wind.append({k:v for k,v in z.items() if k in ('wind_zone','ice_zone','wind_ms','ice_mm','length_m')})
     physical_parallel=parallel_sections(route,catalog)
-    for i,run in enumerate(physical_parallel):run['fact_id']=f'{scheme_id}_P{i+1:03d}'
+    for i,run in enumerate(physical_parallel):
+        run['fact_id']=f'{scheme_id}_P{i+1:03d}'
+        a,b=(route.interpolate(run[k]) for k in ('start_m','end_m'))
+        if a.distance(b) >= .85 * (run['end_m']-run['start_m']):
+            run['direction']=compass(catalog.bearing(a.coords[0],b.coords[0]))
     result = dict(id=scheme_id, path=[list(p) for p in route.coords], geometry_hash=digest(list(route.coords)),
         metrics={'length_m':route.length, 'api_length_m':analysis.get('total_length'),
                  'straight_distance_m':math.dist(route.coords[0],route.coords[-1]),
@@ -472,6 +476,17 @@ def extract_facts(scheme, catalog, config, scheme_id):
                        for r in analysis.get('parallel_bonus_runs', [])],
         wind_ice=wind, feasibility={'feasible':scheme.get('analysis', {}).get('validations', {}).get('feasible'), 'cost_model_version':analysis.get('cost_model_version'),
         'tower_placement':analysis.get('tower_placement'), 'warnings':scheme.get('warnings',[])})
+    from .avoidance import DEFAULT_RADIUS_M, turn_evidence
+    result['departure_direction']=compass(catalog.bearing(route.coords[0],route.coords[1]))
+    result['turns'] = turn_evidence(route,catalog,scheme_id,float(config.get('turn_radius_m',DEFAULT_RADIUS_M)))
+    result['endpoint_sites'] = {}
+    for key,point in [('start',Point(route.coords[0])),('end',Point(route.coords[-1]))]:
+        names={obj['label'] for obj in catalog.nearby(point) if obj.get('name')
+               and any(k in obj['category'] for k in ('电站','矿区','厂区','变电站'))
+               and obj['geometry'].covers(point)}
+        if len(names)==1: result['endpoint_sites'][key]=next(iter(names))
+    from .route_detail import nearby_landmarks
+    result['nearby_landmarks'] = nearby_landmarks(route,catalog,result,float(config.get('landmark_radius_m',1000)))
     result['missing'] = []
     if admin_profile:
         for level, title in [('county','县区'), ('town','乡镇'), ('village','村级')]:

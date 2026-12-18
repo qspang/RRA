@@ -13,6 +13,7 @@ from docx.table import Table
 from flask import abort, jsonify, request, send_file
 
 from .document import render_pdf
+from .terminology import internal_text, route_wording_issue
 from .reviewed_book import TOC_ENTRY, render_reviewed_book, route_paragraphs, set_text, book_sources, task_reviewed_book
 from .io import digest, file_hash, read_json, write_json
 from .workbench_assistant import answer_payload, interactive_call, question_messages
@@ -33,6 +34,11 @@ def content(doc):
             if text:
                 heading = p.style.name.startswith('Heading') or re.match(r'^3\.\d[.\d]*\s+',text)
                 kind = 'contents_entry' if TOC_ENTRY.match(text) else 'heading' if heading else 'caption' if re.match(r'^[图表]\s*3\.',text) else 'paragraph'
+                # Skip the standalone parent title when it has no body. The
+                # reader and the chapter-question API must see identical indices.
+                if (kind=='heading' and text.startswith('3.3.1 ') and blocks
+                        and blocks[-1]['type']=='heading' and blocks[-1]['text'].split()==['3.3','路径方案']):
+                    blocks.pop()
                 blocks.append(dict(type=kind,id=str(idx),text=text))
         elif el.tag == qn('w:tbl'):
             rows = [[dict(text=cell.text,images=images(cell._tc)) for cell in row.cells] for row in Table(el, doc).rows]
@@ -155,7 +161,13 @@ def register_documents(app, manager, groups):
         if not isinstance(idx,str) or idx not in valid:raise ValueError('请选择正文段落')
         text=body.get('text')
         if not isinstance(text,str) or not 0<len(text.strip())<=16000:raise ValueError('正文应为1至16000字符')
-        if action=='save' and '交叉' in text:raise ValueError('请按实际关系使用跨越、穿越、临近或占用')
+        route_body = kind == 'description' or (
+            kind in ('comparison', 'assembly') and any(
+                pid == idx and section == '3.3.1' for pid,section,_,_ in route_paragraphs(doc)))
+        if action=='save' and internal_text(text):
+            raise ValueError('请删去内部核查用语和次数标注')
+        if action=='save' and route_body and route_wording_issue(text):
+            raise ValueError('路径走向请使用跨越，按依据写避让或侧向经过，避免管控标签、拟人化和孤立转向。')
         with manager.lock:
             draft=state()
             if body.get('source')!=signature or body.get('version')!=draft['version']:
@@ -169,11 +181,15 @@ def register_documents(app, manager, groups):
         instruction=body.get('instruction')
         if not isinstance(instruction,str) or not 0<len(instruction.strip())<=1500:raise ValueError('请输入修改要求（最多1500字）')
         messages = [
-            {'role':'system','content':'你是输电设计报告编辑。依据原文和用户要求改写本段，不添加或改变工程量、地名、走向和审批结论；保留待核限定。仅返回JSON对象，text为改后段落。'},
+            {'role':'system','content':'你是输电设计报告编辑。依据原文和用户要求改写本段，不添加或改变工程量、地名、走向和审批结论；按地点、折向和跨越顺序行文，保留事实边界，不添加内部核查用语、括号次数、平面投影和并行里程清单，不把临近编成避让意图。仅返回JSON对象，text为改后段落。'},
             {'role':'user','content':json.dumps(dict(original=valid[idx],draft=text,instruction=instruction),ensure_ascii=False)}]
+        if route_body:
+            messages[0]['content'] += '每段明确线路为主语，用行进过程把相邻地点和跨越连起来。避让须保留原文依据及方位。'
         def proposal(result):
             value=result.get('text')
-            if not isinstance(value,str) or not 0<len(value.strip())<=16000 or '交叉' in value:
+            if not isinstance(value,str) or not 0<len(value.strip())<=16000 or internal_text(value):
                 raise ValueError('模型建议格式无效')
+            if route_body and route_wording_issue(value):
+                raise ValueError('路径正文出现不合适的空间关系用语')
             return dict(text=value.strip())
-        return interactive_call(manager,folder,kind,'llm','paragraph_revision',messages,proposal)
+        return interactive_call(manager,folder,kind,'llm','paragraph_revision',messages,proposal,route_body=route_body)

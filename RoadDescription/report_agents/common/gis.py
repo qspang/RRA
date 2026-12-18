@@ -7,7 +7,7 @@ import numpy as np
 from pyproj import Transformer
 from shapely import affinity, make_valid
 from shapely.geometry import LineString, Point
-from shapely.ops import unary_union, nearest_points
+from shapely.ops import unary_union, nearest_points, substring
 
 from road_description.facts import intersection_events, line_parts, clean, tunnel_mark
 from road_description.io import file_hash
@@ -92,7 +92,6 @@ def crossings(route, catalog, include_contacts=False):
             grouped.setdefault(key, []).append(f)
     for features in grouped.values():
         geometry = unary_union([f['geometry'] for f in features])
-        f = features[0]
         for lo, hi, relation in intersection_events(route, geometry):
             if relation == 'cross':
                 if not crosses_at(route, geometry, route.interpolate(lo)):
@@ -100,7 +99,13 @@ def crossings(route, catalog, include_contacts=False):
             if relation in ('overlap', 'contact') and not include_contacts:
                 continue
             point = route.interpolate((lo+hi)/2)
-            local = [x for x in features if x['geometry'].distance(point) < 1] or features
+            # One named road may have different route numbers at successive
+            # crossings. Bind attributes and evidence to this occurrence only.
+            footprint = point if hi == lo else substring(route, lo, hi)
+            local = [x for x in features if x['geometry'].distance(footprint) < 1e-6]
+            if not local:
+                local = [min(features, key=lambda x: x['geometry'].distance(footprint))]
+            f = min(local, key=lambda x: (x['geometry'].distance(point), str(x['uid'])))
             thresholds = [catalog.rule(x).get('min_cross_angle') for x in local]
             thresholds = [float(x) for x in thresholds if x is not None and float(x) > 0]
             threshold = max(thresholds) if thresholds else None
@@ -109,8 +114,8 @@ def crossings(route, catalog, include_contacts=False):
                      'pass' if angle+1e-5 >= threshold else 'conflict')
             marks={tunnel_mark(x.get('tunnel')) for x in local}
             tunnel_status='tunnel' if marks=={True} else 'surface' if marks=={False} else 'unconfirmed'
-            records.append({'category': f['category'], 'label': f['label'], 'name_source': f['name_source'],
-                'source_uids': sorted({x['uid'] for x in features}), 'start_m': lo, 'end_m': hi,
+            records.append({'category': f['category'], 'label': f['label'], 'name': f.get('name',''), 'name_source': f['name_source'],
+                'source_uids': sorted({x['uid'] for x in local}), 'start_m': lo, 'end_m': hi,
                 'intersection_length_m': hi-lo, 'relation': relation, 'angle_deg': angle,
                 'minimum_angle_deg': threshold, 'angle_status': state,
                 'angle_method': '原始线状地物与路径交点两侧各5m切向的平面锐角；面状水域不推算跨越角',

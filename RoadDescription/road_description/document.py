@@ -87,6 +87,10 @@ def picture(p,path,width_cm):
 
 
 def figure_grid(doc,images,caption):
+    if len(images)==1 and images[0].get('route_section'):
+        picture(doc.add_paragraph(),images[0]['path'],15.8)
+        paragraph(doc,caption,caption=True)
+        return
     table=doc.add_table(rows=0,cols=2);table.autofit=False
     for column in table.columns:column.width=Cm(8)
     for offset in range(0,len(images),2):
@@ -110,19 +114,18 @@ def render_docx(config,facts,narratives,figures,out,template):
         if page is not None:page.set(qn('w:start'),str(config.get('page_start',17)))
         header=section.header.paragraphs[0]
         if header.runs and '联调样章' in header.runs[-1].text:
-            header.runs[-1].text='  '+config.get('header_title','输电线路路径方案报告（联调样章）')
+            header.runs[-1].text='  '+config['project_title']
             fonts(header.runs[-1],9)
     paragraph(doc,config.get('section_number','3.3')+'  路径方案',heading=True)
-    paragraph(doc,f"本册采用{config['start_name']}至{config['end_name']}的候选线，按起点至终点方向量算里程。示意图叠加现有工程地物与行政区划。"  if config.get('route_source')=='kml' else '本次以真实规划地图中的同一起终点进行南、北两条路线联调。方案名称按地图整体上下位置确定；中部控制点用于形成不同走廊。以下图件为地图示意，现场照片待补。')
-    picture(doc.add_paragraph(),figures[0]['path'],16)
-    paragraph(doc,f"图 {config.get('section_number','3.3')}-1  候选方案路径示意图",caption=True)
+    winner=facts.get('recommendation',{}).get('recommended_scheme_id')
+    schemes=[s for s in facts['schemes'] if not winner or s['id']==winner]
     by_id={f['id']:f for f in figures}
-    for i,scheme in enumerate(facts['schemes']):
+    for i,scheme in enumerate(schemes):
         paragraph(doc,f"{config.get('section_number','3.3')}.{i+1}  {scheme['name']}路径",heading=True)
         from .chapter_template import illustrated_blocks
         from .presentation import reference_style
         images=[by_id[identifier] for identifier in scheme['figure_ids']]
-        caption=f"图 {config.get('section_number','3.3')}-{i+2}  {scheme['name']}沿线情况"
+        caption=f"图{config.get('section_number','3.3')}.{i+1}-1 {scheme['name']}路径走向示意图"
         for block in illustrated_blocks(narratives[scheme['id']]['paragraphs'],images,caption,reference_style(config)):
             if block['type']=='paragraph':
                 paragraph(doc,block['text'])

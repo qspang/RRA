@@ -54,3 +54,41 @@ def recommendation(ctx, conflict_schemes):
     return {'status':'confirmed_professional_opinion','recommended_scheme_id':sid,'text':item['text'],
             'conflict_note':item.get('conflict_note',''),'evidence':source,
             'scope':'记录有来源的人工意见，不覆盖GIS冲突及待办状态'}
+
+
+# All text below is bound to the submitted geometry and to a real evidence file
+# by AgentContext.supplied/evidence, just like terrain and construction.
+DESCRIPTION_TOPICS = ('pollution', 'vegetation', 'weather_reference', 'start_terminal', 'end_terminal')
+
+
+def description_profile(ctx, fact, measured):
+    from road_description.route_story import place
+    from road_description.terminology import internal_text
+
+    sid = fact['id']
+    elevation = measured['elevation']
+    heights = {k:v for k,v in elevation.items() if k != 'profile'}
+    if elevation.get('status') == 'measured':
+        valid = [p for p in elevation.get('profile', []) if p.get('height_m') is not None]
+        if valid:
+            top = max(valid, key=lambda p:p['height_m'])
+            if abs(top['height_m'] - elevation['max_m']) < .01:
+                heights['highest_sample_m'] = top['chainage_m']
+                heights['highest_place'] = place(fact, top['chainage_m'], ('village',))
+            lows = [p for p in valid if abs(p['height_m'] - elevation['min_m']) < .01]
+            heights['lowest_samples'] = [dict(station_m=p['chainage_m'],
+                place=place(fact, min(p['chainage_m'],fact['metrics']['length_m']-.01), ('village',)))
+                for p in lows[:32]] if len(lows) <= 32 else []
+    profile = {'elevation': heights, 'weather_zones': measured['weather_zones'],
+               'terrain': specialist(ctx, sid, 'terrain')}
+    for key in DESCRIPTION_TOPICS:
+        item = specialist(ctx, sid, key)
+        if item['status'] != 'confirmed_input':
+            continue
+        text = item['text'].strip()
+        if internal_text(text) or '\n' in text or len(text) > 180:
+            raise ValueError(key+'须提供可直接刊用的简短专项文字')
+        if key in ('start_terminal','end_terminal','weather_reference') and any(c in text for c in '，。！？'):
+            raise ValueError(key+'只能填写已确认的名称')
+        profile[key] = dict(item, text=text)
+    return profile

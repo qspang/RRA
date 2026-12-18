@@ -145,15 +145,19 @@ function draw(){
   const current=job?.active?.replace('route_','');
   const canCancel=['running','queued'].includes(job?.status);
   const canRegenerate=['failed','interrupted','cancelled','review_required'].includes(job?.status);
-  const summaries=(job?.summary||[]).map(r=>'<tr><th>'+escape(r.name)+'</th><td>'+r.km.toFixed(3)+' km</td><td>'+r.tortuosity.toFixed(3)+'</td><td>'+escape(r.counties.join('、'))+'</td></tr>').join('');
+  const selectedRoute = job?.routes?.find(r=>r.id===job.recommended_scheme_id);
+  const onlyWinner = selectedRoute && ['description','compliance'].includes(key);
+  const visibleRoutes = onlyWinner ? [selectedRoute] : job?.routes||[];
+  const winnerName = selectedRoute?.name || ({upper:'北方案',lower:'南方案'})[selectedRoute?.id];
+  const summaries=(job?.summary||[]).filter(r=>!onlyWinner || r.name===winnerName).map(r=>'<tr><th>'+escape(r.name)+'</th><td>'+r.km.toFixed(3)+' km</td><td>'+r.tortuosity.toFixed(3)+'</td><td>'+escape(r.counties.join('、'))+'</td></tr>').join('');
   const evidence=summaries?'<section class="rd-evidence"><h3>沿线路径</h3><table><thead><tr><th>方案</th><th>长度</th><th>曲折系数</th><th>行经县区</th></tr></thead><tbody>'+summaries+'</tbody></table></section>':'';
   const mapTypes=Object.entries(job?.basemaps||{}).filter(([,n])=>n>0).map(([k,n])=>(k==='satellite_map'?'卫星底图':'GIS 矢量底图')+' '+n+' 幅').join('，');
-  const map=job?.has_map?'<details class="rd-map"><summary>查看各方案与敏感区叠加图</summary>'+(mapTypes?'<p>'+mapTypes+'</p>':'')+'<a href="/api/kml-jobs/'+selected+'/map" target="_blank" rel="noopener"><img loading="lazy" src="/api/kml-jobs/'+selected+'/map" alt="各方案与沿线敏感区叠加图"></a></details>':'';
+  const map=!onlyWinner&&job?.has_map?'<details class="rd-map"><summary>查看各方案与敏感区叠加图</summary>'+(mapTypes?'<p>'+mapTypes+'</p>':'')+'<a href="/api/kml-jobs/'+selected+'/map" target="_blank" rel="noopener"><img loading="lazy" src="/api/kml-jobs/'+selected+'/map" alt="各方案与沿线敏感区叠加图"></a></details>':'';
   const page=reportPages[key];
   const previewRows=job?.previews?.[key]||[];
   const preview=previewRows.length?'<section class="rd-evidence"><h3>'+groups[key]+'摘要</h3><table><thead><tr>'+(key==='comparison'?['指标',...(job.routes||[]).map(r=>r.name||(r.id==='upper'?'北方案':'南方案'))]:page.summaryColumns).map(h=>'<th>'+escape(h)+'</th>').join('')+'</tr></thead><tbody>'+previewRows.map(row=>'<tr>'+row.map(cell=>'<td>'+escape(cell)+'</td>').join('')+'</tr>').join('')+'</tbody></table></section>':'';
   const hasReader=key!=='overview'&&key!=='assembly'&&job?.groups[key]?.length;
-  const metrics=(job?.routes||[]).map(r=>'<div class="route-metric"><small>'+escape(r.name||(r.id==='upper'?'北方案':'南方案'))+'长度</small><div><b>'+r.km.toFixed(3)+'</b> <span>km</span></div></div>').join('');
+  const metrics=visibleRoutes.map(r=>'<div class="route-metric"><small>'+(selectedRoute===r?'推荐 · ':'')+escape(r.name||(r.id==='upper'?'北方案':'南方案'))+'长度</small><div><b>'+r.km.toFixed(3)+'</b> <span>km</span></div></div>').join('');
   const slots={
     stateClass:'', projectTitle:escape(title), emptyState:'',
     history:'<select aria-label="切换工程内案例" id="rd-history">'+history+'</select>',
@@ -179,7 +183,7 @@ function draw(){
   const host=main.querySelector('#rd-reading');
   if(hasReader && host){
     if(previousReader) host.replaceWith(previousReader);
-    else reader(host,selected,key,job.routes);
+    else reader(host,selected,key,visibleRoutes);
   }
   const book=main.querySelector('.rd-book');
   if(book && previousBook) book.replaceWith(previousBook);

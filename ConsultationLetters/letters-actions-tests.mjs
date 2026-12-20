@@ -159,10 +159,12 @@ test('编辑工程名称和基础信息后同步管理区，保留编号、清�
   f.env.updateProject=input=>{updates.push(structuredClone(input.project));Object.assign(f.env.context.project,input.project)};
   await handleLetters({dataset:{op:'input'}});
   for(const [id,key] of [['li-name','name'],['li-voltage','voltage'],['li-stage','stage'],['li-issuer','issuer'],['li-contact','contactName'],['li-phone','contactPhone'],['li-address','replyAddress'],['li-overview','overview']])f.field('#'+id).value=prior.project[key]||'';
+  f.field('#li-via').value='松林镇、跨越长河、云山村';
   f.field('#li-name').value='编辑后的正式工程';f.field('#li-voltage').value='220kV';
   f.field('#li-date').value='2026-10-30';f.field('#li-number').value='';f.field('#li-route').value=prior.route.summary;f.field('#li-template').checked=true;
   await f.field('#letter-save').onclick();
   const saved=JSON.parse(f.storage.get(f.key)).input;
+  assert.deepEqual(saved.route.via,['松林镇','跨越长河','云山村']);
   assert.equal(saved.project.name,'编辑后的正式工程');assert.equal(saved.project.voltage,'220kV');
   assert.equal(saved.project.id,prior.project.id);assert.equal(saved.project.version,prior.project.version);
   assert.deepEqual(saved.agreements,prior.agreements);assert.deepEqual(f.env.config,config);
@@ -553,8 +555,9 @@ test('跨越窗口新增删除保留其他行，确认保存逐行数据并同�
   fill(0,'N1','N2','168');f.field('#cross-add').onclick();assert.match(f.field('#letter-crossing-editor').innerHTML,/value="N1"/);assert.match(f.field('#letter-crossing-editor').innerHTML,/第 2 处跨越/);
   fill(1,'N2','N3','688');f.field('#cross-remove-0').onclick();assert.match(f.field('#letter-crossing-editor').innerHTML,/value="N2"/);assert.doesNotMatch(f.field('#letter-crossing-editor').innerHTML,/第 2 处跨越/);
   fill(0,'N2','N3','688');f.field('#cross-add').onclick();fill(1,'N3','N4','800');
-  const a=f.input.agreements[1];for(const [id,value] of Object.entries({'la-unit':a.unit,'la-subject':'模拟跨越路径方案','la-type':a.type,'la-status':a.status,'la-round':a.round,'la-template':'','la-authority':'','la-areas':'','la-scope':a.scope,'la-points':a.points,'la-reply':'','la-history':'','la-change':''}))f.field('#'+id).value=value;
+  const a=f.input.agreements[1];for(const [id,value] of Object.entries({'la-unit':a.unit,'la-sensitive':'甲保护区、乙湿地公园','la-subject':'模拟跨越路径方案','la-type':a.type,'la-status':a.status,'la-round':a.round,'la-template':'','la-authority':'','la-areas':'','la-scope':a.scope,'la-points':a.points,'la-reply':'','la-history':'','la-change':''}))f.field('#'+id).value=value;
   await f.field('#letter-save').onclick();assert.equal(updates,1);const saved=JSON.parse(f.storage.get(f.key)).input.agreements[1];assert.equal(saved.crossings.length,2);assert.deepEqual(saved.crossings.map(r=>r.spanLengthM),[688,800]);assert.equal(saved.crossings[0].horizontalDistanceM,47.34);assert.equal(saved.subject,'模拟跨越路径方案');
+  assert.deepEqual(saved.sensitiveNames,['甲保护区','乙湿地公园']);
  }finally{globalThis.fetch=original;}
 });
 

@@ -23,7 +23,7 @@ npm run check:setup
 bash RoadDescription/run_all.sh 11079
 ```
 
-打开 `http://127.0.0.1:11079/workbench/#letters`。工作台登录后直接显示征询函。Node 在回环地址提供业务、账号和用量接口，浏览器经由工作台同源访问。按账号查看 Token 的入口在右上角设置菜单中。受众措辞、标题和对外用语校验在 `dist/letter-rules.mjs` 和 `dist/letters-core.mjs`；专项表格在 Word 中的放置顺序由 `backend/word_layout.py` 决定。
+打开 `http://127.0.0.1:11079/workbench/#letters`。工作台登录后直接显示征询函。Node 在回环地址提供业务、账号和用量接口，浏览器经由工作台同源访问。按账号查看 Token 的入口在右上角设置菜单中。受众措辞、标题和对外用语校验在 `dist/letter-rules.mjs` 和 `dist/letters-core.mjs`；路径和专项参数按收函单位及跨越档写入正文。Word 和 ZIP 使用相同的已复核段落，附件保留原件。
 
 ## PostgreSQL 与知识库
 

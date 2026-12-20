@@ -61,34 +61,28 @@ class WordLayoutTests(unittest.TestCase):
                 path,tree=self.render(fixture(kind))
                 self.assertFalse(tree.xpath('.//w:rPr/w:color[@w:val="FF0000"]|.//w:pBdr|.//w:pict|.//w:drawing',namespaces=NS))
                 self.assertEqual(Document(path).paragraphs[0].text,fixture(kind)['title'])
-    def test_plain_specialty_table_all_rows_and_printable_width(self):
-        letter=fixture('highway');letter['tables']=[dict(title='两档跨越参数表',headers=['序号','设施','跨越档','交角','档距','水平距离','净空','里程'],rows=[['1','测试高速','NA1～NA2','78°','168','47.34','29','高速匝道'],['2','测试高速','NA2～NA3','80°','688','78.05','27.5','K24+750m']])]
-        path,tree=self.render(letter);d=Document(path)
-        self.assertFalse(tree.xpath('.//w:color[@w:val="FF0000"]|.//w:pBdr',namespaces=NS))
-        self.assertEqual(d.paragraphs[0].runs[0].font.size.pt,18)
-        self.assertEqual(len(d.tables[0].rows),3)
-        self.assertEqual(d.tables[0].cell(2,6).text,'27.5')
-        self.assertTrue(tree.find('.//w:tblHeader',NS) is not None)
-        self.assertEqual(len(tree.findall('.//w:cantSplit',NS)),3)
-        width=sum(int(n.get('{'+NS['w']+'}w')) for n in tree.findall('.//w:tblGrid/w:gridCol',NS))
-        sec=d.sections[0];expected=(sec.page_width-sec.left_margin-sec.right_margin)/635
-        self.assertLessEqual(abs(width-expected),5)
-    def test_crossing_table_precedes_request_in_outgoing_word(self):
+    def test_legacy_rows_cannot_be_silently_omitted(self):
+        letter = fixture('highway')
+        letter['tables'] = [dict(title='旧版跨越参数表', rows=[['N1～N2', '30']])]
+        with self.assertRaisesRegex(ValueError, '重新起草'):
+            self.render(letter)
+
+    def test_crossing_paragraphs_precede_request_without_tables(self):
         for kind in ('water', 'highway'):
             with self.subTest(kind=kind):
                 letter = fixture(kind)
-                route = '本段线路跨越测试设施。'
+                route = '线路途经甲镇和乙镇。'
+                spans = (['线路拟在N1至N2档跨越公路匝道，档距为168米。', '线路拟在N2至N3档跨越公路，交叉角为80°。']
+                         if kind == 'highway' else
+                         ['线路拟在N1至N2档跨越甲河，塔位坐标基准为CGCS2000。', '线路拟在N2至N3档跨越乙河。'])
                 request = '请贵局核查上述跨越事项。'
-                letter.update(bodyBlocks=['工程概况。', route, request],
-                              tokens=dict(routeSummary=route, requestItems=request),
-                              tables=[dict(title='跨越参数表', headers=['设施'], rows=[['测试设施']])])
-                _, tree = self.render(letter)
-                elements = tree.find('w:body', NS)
-                ordered = ['TABLE' if e.tag == '{'+NS['w']+'}tbl' else
-                           ''.join(e.xpath('.//w:t/text()', namespaces=NS)) for e in elements]
-                intro = next(i for i, text in enumerate(ordered) if '本段线路跨越测试设施' in text)
-                self.assertLess(intro, ordered.index('TABLE'))
-                self.assertLess(ordered.index('TABLE'), ordered.index(request))
+                letter['bodyBlocks'] = ['工程概况。', route, '\n\n'.join(spans), request]
+                path, tree = self.render(letter)
+                self.assertFalse(tree.xpath('//w:tbl', namespaces=NS))
+                texts = [p.text for p in Document(path).paragraphs]
+                start = texts.index(route)
+                self.assertEqual(texts[start:start+4], [route, *spans, request])
+                self.assertNotIn('如下表', ''.join(texts))
 
     def test_simulated_and_confirmed_states(self):
         l=fixture();l.update(simulation=True,status='simulated')

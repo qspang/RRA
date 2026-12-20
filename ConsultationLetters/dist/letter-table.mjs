@@ -58,6 +58,7 @@ export function agreementsFromRows(rows, existing = [], {allowMissingUnit=false}
       previousLetter: get('previousLetter'), changeSummary: get('changeSummary'), replySummary: cols.replySummary<0?(old?.replySummary||''):get('replySummary')};
     if (allowAlternatives) a.allowAlternatives = true;
     else delete a.allowAlternatives;
+    if (old && (old.type !== type || old.unit !== unit)) delete a.sensitiveNames;
     if (old && old.type !== type) { a.facts = {}; delete a.crossings; delete a.templateId; }
     if (!a.scope || !a.points) warnings.push(`第${i+2}行 ${unit}：${[!a.scope && '区段', !a.points && '征询事项'].filter(Boolean).join('、')}待补充`);
     if (['高速', '铁路', '航道', '军事设施保护区', '其他收资'].includes(unit)) warnings.push(`第${i+2}行“${unit}”是类别或对象，请补充正式收函单位`);

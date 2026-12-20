@@ -17,6 +17,18 @@
 
 轮次 round 为 first / repeat / revised；status 可为未发函、已发函待复函、已完成。未选 agreementIds 时默认排除已完成。系统“已复核”与平台“已完成”分别记录，不自动把复核认定为发函或取得回函。
 
+### 路径与跨越正文
+
+在“编辑工程”填写路径描述及沿线地点。沿线地点按起点至终点方向排列，例如“青林镇、跨越清河、长山村”。仅列地名表示途经，已确认的跨越需写明动作。JSON 对应 route.summary 和 route.via 文字数组。程序也使用已填的起终点（route.start/end 或 project.start/end）、线路长度（route.length，千米）、杆塔数量（route.towers，基）和地形（route.terrain）。仅有起终点时请先补充沿线事实。
+
+已有同版本比选资料时，可将所选路径的 administrative_profile 和 events 放入 route。程序按 start_m 排列区县、乡镇、村庄及主要地物。道路、铁路、河流、电力线路的明确跨越使用“跨越”，触边和边界重叠使用“临近”。无依据的地名或相对次序不作推断。只有原始坐标或未导入报告事实时，需人工填入已核实的途经顺序。
+
+如同时提供 route.schemes，按 route.schemeId 或 route.id 选择一条。只有核对路径调整原因和前次意见并确认允许比较后，才能用事项的 comparisonSchemeIds 数组指定多条路径，各自成段。不得混用不同工程或版本的资料。
+
+在“编辑协议事项”单独填写本事项相关的敏感点名称，对应 agreements[].sensitiveNames 文字数组。可用事项关联的 featureId 和 recipientEvidence.eventIds 匹配敏感地物。对外正文仅列相关名称，坐标数值、投影点、复合冲突、敏感点距离和等级留在内部资料。手工编辑和导出也会检查。经办人员仍需逐项复核自由文字和对外附件，尤其是坐标表原件。
+
+公路、河道按 crossings 的顺序逐档写入正文。只有一档时也可沿用 facts。网页预览、Word 和 ZIP 内的函件均采用正文段落，原始图纸、坐标表附件和 Excel 台账继续保留。含旧版参数表的历史函件保留原记录，使用“重新起草正文”生成文字版后再复核和导出。
+
 ### 征询场景与披露范围
 
 首次征询默认只描述本次路径。程序保留原始输入，把只起标识作用的“中方案（推荐方案）”等替换为中性表述，保留工程数据。输入有实质比较或多个路径标识时，先由设计人员核对。起草检索在排序前排除带有多方案、推荐方案或优化调整内容的历史参考。程序校验模型正文、人工编辑和 Word / ZIP 导出。
@@ -119,7 +131,7 @@ lettersInput 应使用上面的完整有效输入，此处仅示意结构。工�
 
 运行中的 status 响应包含 startedAt、currentLetterId、currentUnit、progress；函件包含 startedAt、live.phase（waiting / thinking / writing / checking / complete / failed）、live.stream 和 previewText。预览只提取 bodyBlocks 并替换事实占位符，尚未经完整检查，不能用于确认或导出；reasoning_content 不保存或返回。未开启 stream 时只显示等待状态，完整输出后展示正文。刷新页面可自动继续查询任务。模型返回完整 JSON 并通过 applyModel 检查后才写入 bodyBlocks；失败时 error 给出原因，bodyBlocks 留空。
 
-输出 `result.letters[]` 包含正文段落 bodyBlocks、完整预览 text、程序参数表 tables、模板来源及版本 templateRef、missingFields（含 blocking）、attachments（含 available）、generation（模式、模型、时间、usage）、edits 和 confirmations。`result.summary` 为各状态数量。模型失败时保留 error，禁止导出失败函件；部分失败可单独导出其他成功函件。
+输出 `result.letters[]` 包含正文段落 bodyBlocks、完整预览 text、兼容字段 tables（新稿固定为空数组）、模板来源及版本 templateRef、missingFields（含 blocking）、attachments（含 available）、generation（模式、模型、时间、usage）、edits 和 confirmations。`result.summary` 为各状态数量。模型失败时保留 error，禁止导出失败函件；部分失败可单独导出其他成功函件。
 
 ## 配套接口
 

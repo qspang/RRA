@@ -85,7 +85,7 @@ export async function importReportMatters(env,api,input,onApply){
           additions.push({id:'AGR-'+crypto.randomUUID(),unit,type:item.type,scope:item.scope,points:item.points,
             round:'first',status:'未发函',facts:{facilityName:item.featureName},attachments:[],
             ...(candidate?{authorityId:candidate.authorityId,adminAreaCodes:item.areaCodes}:{}),
-            featureId:item.featureId,segmentId:item.segmentId,
+            featureId:item.featureId,featureName:item.featureName,relationType:item.relationType,segmentId:item.segmentId,
             recipientEvidence:{relationId:item.id,relationVersion:input.project.version,resourcesRevision:matches.revision,
               sourceJob:data.job_id,sourceScheme:route.id,sourceHash:data.source_hash,eventIds:item.eventIds,
               areaCodes:item.areaCodes,evidence:item.evidence,basis,upstreamReviewed:true,
